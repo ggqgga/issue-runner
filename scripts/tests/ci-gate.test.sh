@@ -78,9 +78,17 @@ run_gate "gh pr merge 5 --repo o/r --squash"
 [ "$RC" = 0 ] && ok || bad "⑵ 캐시 pass → exit $RC (기대 0 — 게이트가 o/r 를 안 봤다) err=[$ERR]"
 case "$ERR" in *"문서 전용"*) bad "⑵ 통과가 캐시가 아니라 문서 전용 면제에서 났다" ;; *) ok ;; esac
 
+# 줄임형 -R 과 대상 앞에 놓인 레포 플래그 — 레포 값(o/r)을 PR 대상으로 읽으면 안 된다.
+for form in "5 -R o/r --squash" "-R o/r 5 --squash" "--repo o/r 5 --squash" "5 --repo=o/r --squash"; do
+  run_gate "gh pr merge $form"
+  [ "$RC" = 0 ] && ok || bad "⑵ gh pr merge $form → exit $RC (기대 0 — o/r 를 못 읽었다) err=[$ERR]"
+done
+
 rm -f "$cache/deadbeef00.result"
 run_gate "gh pr merge 5 --repo o/r --squash"
 [ "$RC" = 2 ] && ok || bad "⑵ 캐시 부재 → exit $RC (기대 2 — fail-closed)"
+run_gate "gh pr merge 5 -R o/r --squash"
+[ "$RC" = 2 ] && ok || bad "⑵ -R 캐시 부재 → exit $RC (기대 2 — fail-closed)"
 
 echo "── ⑶ rollup 폴백 SUCCESS-only allowlist (#60) ────────────────────"
 

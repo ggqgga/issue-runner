@@ -22,7 +22,8 @@ printf '%s' "$cmd" \
 
 # --repo 플래그 (#47) — closeout 등 계정 전체 머저는 cwd 밖 레포 PR을 머지한다.
 # 있으면 조회·캐시 경로를 그 레포 기준으로 잡고, 없으면 cwd 기준(기존 동작 100% 보존).
-flag_repo=$(printf '%s' "$cmd" | sed -n -E 's/.*--repo[ =]+([^ ]+).*/\1/p' | head -1)
+# gh 의 줄임형 -R 도 같은 플래그다(-R o/r · -R=o/r).
+flag_repo=$(printf '%s' "$cmd" | sed -n -E 's/(^|.*[[:space:]])(--repo|-R)[ =]+([^ ]+).*/\3/p' | head -1)
 gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo 주입.
   if [ -n "$flag_repo" ]; then gh pr view "$1" --repo "$flag_repo" "${@:2}"
   else gh pr view "$1" "${@:2}"; fi
@@ -30,11 +31,14 @@ gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo �
 
 # PR 대상 추출 — `gh pr merge` 는 <번호>·<URL>·<브랜치명> 을 모두 받는다.
 # "gh pr merge" 뒤 첫 비플래그 토큰이 대상 (플래그만 있으면 현재 브랜치 PR).
+# 띄어 쓴 레포 플래그(-R o/r · --repo o/r)는 값까지 건너뛴다 — 값을 대상으로 읽으면 차단된다.
 target=$(printf '%s' "$cmd" | awk '{
   for (i = 1; i <= NF - 2; i++)
     if ($i ~ /(^|[;|&])gh$/ && $(i+1) == "pr" && $(i+2) == "merge") {
-      for (j = i + 3; j <= NF; j++)
+      for (j = i + 3; j <= NF; j++) {
+        if ($(j) == "-R" || $(j) == "--repo") { j++; continue }
         if ($(j) !~ /^-/) { print $(j); exit }
+      }
       exit
     }
 }')
