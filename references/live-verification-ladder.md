@@ -10,9 +10,9 @@
 | 칸 | 어느 박스에서 | 명령 | 판정 대상 | 실패 출력 인용법 |
 |---|---|---|---|---|
 | ①a dev — 빈 DB | 루프가 도는 박스(m2 `ggq-m2`)의 워크트리 또는 맥북 | `bin/rails test <파일>` · `bin/rails runner '<식>'`(픽스처·시드 수준 DB) | 서버 로직·분기·렌더 — 운영 데이터가 없어도 판정되는 것 | 명령 한 줄 + stdout/stderr **마지막 20줄** |
-| ①b dev — m2 덤프(쓰기 가능) | **BoDAT 만** — m2(`ssh ggq-m2`, 체크아웃 `~/Projects/BODA/BoDAT`, 주소 `http://192.168.0.11:3000`) | dev 잠금 → `script/dev-checkout <브랜치> --owner <주체>` → `bin/rails runner`·`curl` 로 쓰기 왕복 → `--release` → 재덤프(아래 상세) | 운영 데이터 위의 화면·필터·상태 전이 · 쓰기 경로 왕복 · `[dev]` 표식 줄 · dev 워커(`zdev_` 그룹)로 재현되는 claim→outcome | 명령 한 줄 + 마지막 20줄 · 잠겨 있었으면 `--status` 출력 그대로 |
+| ①b dev — m2 덤프(쓰기 가능) | **BoDAT 만** — m2(`ssh ggq-m2`) dev-branch: 체크아웃 `~/Projects/BODA/BoDAT-branch`, 주소 `http://192.168.0.11:3001`(BoDAT #8493 — 브랜치는 3001, 3000 dev-main 은 main 고정) | dev-branch 잠금 → `script/dev-checkout <브랜치> --owner <주체>` → `bin/rails runner`·`curl` 로 쓰기 왕복 → `--release`(서버 내림·DB 버림, 아래 상세) | 운영 데이터 위의 화면·필터·상태 전이 · 쓰기 경로 왕복 · `[dev]` 표식 줄. 워커 경로 줄(claim→outcome)은 **머지 뒤 dev-main** 몫(zdev 워커는 3000 에만 붙는다) | 명령 한 줄 + 마지막 20줄 · 잠겨 있었으면 `--status` 출력 그대로 |
 | ② 워커 런타임(워커 PC 없이) | 루프 박스(m2) 또는 맥북 — 워커 PC 없이 | BoDAT 레포 `bin/dry-run <레시피|블록>`(claim 무관 · **`zdev_` 프로필만** — AdsPower 는 운영과 같은 계정이다) · AdsPower Local API 는 **미니 경유 릴레이 포트 50325** | 워커 런타임 스텝·블록 동작·AdsPower 호출 | 명령 한 줄 + `dry_run.log` 마지막 20줄(로그는 완주 시점에 일괄 flush) |
-| ③-dev dev 워커(실장비, **배포 전**) | **BoDAT 만** — m2(또는 맥북)에서 `ssh bodat-mini 'ssh zdev_pc_<…> "<cmd>"'` **미니 경유** | `aging_recipes` 행을 `test_claim` 으로 dev 워커(`zdev_` 그룹)·`zdev_` 프로필에서 실행 — **무장은 m2 dev DB 에, ①b 잠금 안에서** · 막히면 `bin/dry-run` 우회 | 실 워커 행동·실제 화면(배포 전 판정) | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/m2 dev `[aging]` claim 원장 마지막 20줄 |
+| ③-dev dev 워커(실장비, **배포 전**) | **BoDAT 만** — m2(또는 맥북)에서 `ssh bodat-mini 'ssh zdev_pc_<…> "<cmd>"'` **미니 경유** | `aging_recipes` 행을 `test_claim` 으로 dev 워커(`zdev_` 그룹)·`zdev_` 프로필에서 실행 — **무장은 m2 dev-main DB 에, dev-main 잠금 안에서**(머지 뒤 BoDAT dev 회차·사람 — PR 브랜치 ①b 는 이 칸을 쓰지 않는다) · 막히면 `bin/dry-run` 우회 | 실 워커 행동·실제 화면(배포 전 판정) | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/m2 dev `[aging]` claim 원장 마지막 20줄 |
 | ③-prod 운영 TEST 워커(실장비, **배포 뒤 전용**) | m2(또는 맥북)에서 `ssh bodat-mini 'ssh test "<cmd>"'` **미니 경유** | prod DB 에 무장 · `test_claim`/`bin/dry-run` · 프로필 **#18** 기본 — **배포 전에는 쓰지 않는다**(BoDAT `Plans/dev-isolation.md` 결정 6) | 배포된 코드의 실 워커 행동·실제 화면 | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/서버 `[aging]` claim 원장 마지막 20줄 |
 | ④ 사람 | — | 없음 | 그 주체가 오를 수 있는 칸(①②③)이 **전부** 실패해 남은 것만 | 위 세 칸의 인용을 모두 붙인 뒤 `needs-human` + `hold:ladder` |
 
@@ -26,7 +26,7 @@
 **①a 와 ①b 는 DB 가 다르다.** 루프 박스(m2)의 워크트리는 픽스처·시드 수준의 빈 DB 라
 운영 데이터가 있어야 보이는 화면·상태 전이와 쓰기 왕복을 판정하지 못한다. 그런 항목은
 "dev 에서 못 밟음"으로 넘기지 말고 ①b 로 간다 — BoDAT 은 운영 DB 덤프를 띄운 dev 서버가 m2
-에 있고, 거기서는 **쓰기까지** 테스트한 뒤 재덤프로 지운다(BoDAT `Plans/dev-isolation.md`
+에 있고, 거기서는 **쓰기까지** 테스트한 뒤 그 DB 사본을 버려 지운다(BoDAT `Plans/dev-isolation.md`
 E장·결정 12). 다른 레포에는 ①b 가 없다.
 
 **①b 에 올라오는 루프 주체는 verify-runner 하나다**(PR 브랜치. 머지된 `main` 은 BoDAT dev 회차가, 루프 밖에서는 BoDAT
@@ -37,55 +37,55 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
 
 **①b 절차 (BoDAT — 루프 박스 m2 에서는 로컬, 맥북에서는 `ssh ggq-m2`).** m2 의 ruby 는 mise 라 원격 명령 앞에
 `export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/opt/homebrew/bin:$PATH"; cd ~/Projects/BODA/BoDAT &&`
-를 붙인다.
+를 붙인다. `dev-checkout` 은 dev-main 체크아웃(`~/Projects/BODA/BoDAT`, main)의 것을 부르고, 그 스크립트가
+**dev-branch**(`~/Projects/BODA/BoDAT-branch`, 포트 3001)를 띄우고 내린다(BoDAT #8493 — 플랜 `Plans/dev-server-split.md`).
+브랜치 전환이 dev-main(3000)을 건드리지 않으므로, dev 회차·main 추종과 잠금을 다투지 않는다.
 
-1. **잠금 확인** — `script/dev-checkout --status` 의 출력이 정확히 `잠금 없음` 이어야 한다.
+1. **잠금 확인** — `script/dev-checkout --status` 의 출력이 정확히 `잠금 없음` 이거나 `dev-branch: (없음)` 줄을 담아야 한다
+   (dev-main 잠금은 ①b 를 막지 않는다 — 출력은 잠금이 하나라도 있으면 `dev-main: …`·`dev-branch: …` 두 줄이다).
    ⚠️ 이 명령은 **잠겨 있어도 exit 0** 이다 — `&&` 로 다음 명령을 잇지 말고 출력을 비교하라
    (2026-10-27 실측: `&&` 로 이어 남의 잠금 밑에서 dev DB 를 썼다). 잠겨 있으면 남의 잠금을 풀지
    않는다 — `--status` 출력을 인용하고 그 PR 은 **머지 대기**로 둔다(BoDAT #7489 — 그린라이트·머지 금지, PR 에
    `wait:dev-lock` 라벨 + BoDAT-ops 의 `script/dev-queue` 로 줄 서기 — 떠나면 대기표가 스스로 사라진다(BoDAT #7565). verify-runner 2-b · BoDAT full-cycle 4절). **잠금 시각 + 이 주체의 상한(15분)이
    07:05~08:00 에 걸리면 잡지 않는다**(m2 deploy-cycle ② 가 07:25 에 덤프한다 — 07:00 에 잡아 15분을 쓰면 그
    회차를 막는다).
-   **오래된 잠금** — `--status` 의 보유자·시각을 보고 같은 보유자가 **2시간 넘게** 쥐고 있으면 풀지 말고
-   그 틱 Report 에 `BLOCKED: m2 dev 잠금 장기 보유 <보유자> <시각>` 한 줄을 올린다(죽은 주체가 남긴 잠금이면
-   모든 ①b 가 "잠김"으로 조용히 넘어가 영영 안 밟힌다).
+   **오래된 잠금** — dev-branch 잠금은 **60분**이 넘으면 BoDAT `script/dev-lock-watch`(15분 틱)가 서버를 내리고 풀며 보유자에게
+   알린다(BoDAT #8493 — `Plans/dev-queue.md` 결정 4 를 dev-branch 에 한해 바꿈). 그러니 남의 잠금을 손으로 풀지 않는다.
+   그래도 같은 보유자가 **2시간 넘게** 쥐고 있으면 감시기가 멈춘 것이다 — 그 틱 Report 에
+   `BLOCKED: m2 dev 잠금 장기 보유 <보유자> <시각>` 한 줄을 올린다.
+   **이 칸의 상한은 60분 안이다** — 만료되면 서버가 내려가고 DB 가 버려진다. 더 필요하면 풀고 대기열에 다시 선다.
 2. **띄우기** — `script/dev-checkout <브랜치> --owner <주체>`(주체 = `verify-runner`·`full-cycle`·`e2e-test`
    등 — 구현 워커·closeout 은 ①b 에 오지 않는다). 브랜치는 **origin 에 push 돼 있어야** 한다(`origin/<브랜치>` 를 체크아웃한다).
-   머지 뒤라면 `main`. 이 명령이 bundle·migrate·재기동·`/up` 확인까지 한다. 출력의 `잠금 토큰: <토큰>` 을 4단계까지
+   이 명령이 dev-main DB 복사 → bundle·migrate → 3001 기동 → `/up` 200 + 응답 헤더 `X-Bodat-Sha` = 전환한 SHA 확인까지 한다
+   (머지 뒤 `main` 확인은 ①b 가 아니라 dev-main 몫이다 — BoDAT dev 회차). 출력의 `잠금 토큰: <토큰>` 을 4단계까지
    들고 간다(BoDAT #6772 — 같은 이름의 다른 실행과 이 실행을 가른다. `--status` 에는 안 보인다).
-   **exit 0 이고 마지막 줄이 `ok  dev 서버가 <브랜치>(…)로 떴습니다` 일 때만 3단계로 간다.** 비0 이면 밟지 않는다:
+   **exit 0 이고 마지막 줄이 `dev-branch :3001 = <브랜치> <SHA 8자>` 일 때만 3단계로 간다.** 비0 이면 밟지 않는다:
    exit 2(그 사이 누가 잠금)는 1단계 "잠겨 있으면" 과 같게 인용하고 넘긴다. 전환 뒤 실패(`전환 뒤 실패 — 잠금을
-   유지합니다`)는 잠금이 **내 이름으로 남은** 상태다 — 실패 메시지가 보여 주는 복구 명령(`--release --resync --owner <주체>
-   --token <토큰>`)으로 한 번 복구를 시도하고(그 명령이 exit 64 면 띄운 브랜치가 옛 판본이다 — 4단계 "과도기" 절차로
-   복구한다), 그것도
+   유지합니다`)는 잠금이 **내 이름으로 남은** 상태다 — 실패 메시지가 보여 주는 복구 명령(`--release --owner <주체>
+   --token <토큰>`)으로 한 번 복구를 시도하고, 그것도
    실패하면 Report 에 `BLOCKED: m2 dev 전환 실패 — 잠금 <주체> 유지` 를 올린다(잠금을 쥔 채 두는 것이 남의 쓰기를
    막는 안전한 쪽이다).
-3. **밟기** — 서버 값·쓰기는 `bin/rails runner`, 화면·요청은 `curl http://192.168.0.11:3000/…`
-   (m2 LAN — m2 안에서는 `127.0.0.1:3000` 도 같다). 쓰기는 왕복(쓰기 → DB·화면 반영 → 되돌리기 또는 다음 상태)까지. AdsPower 쓰기는
+3. **밟기** — 서버 값·쓰기는 **dev-branch 체크아웃에서** `cd ~/Projects/BODA/BoDAT-branch && bin/rails runner …`(자기 DB 사본을 쓴다),
+   화면·요청은 `curl http://192.168.0.11:3001/…`(m2 LAN — m2 안에서는 `127.0.0.1:3001` 도 같다. 맥북 브라우저는 테일넷
+   `http://ggq-m2.tailb5b30c.ts.net:3001` — 화면 상단 띠 "dev-branch · <브랜치> · <SHA>" 로 3000 과 구별한다).
+   **워커 경로 줄(claim → 브라우저 → result)은 밟지 않는다** — zdev 워커는 dev-main(3000)에만 붙는다. 그 줄은 `[ ]` 그대로 두고
+   머지 뒤 BoDAT dev 회차가 main 에서 판정한다(dev-server-split 결정 3 — `dev미비` 꼬리표도 달지 않는다). 쓰기는 왕복(쓰기 → DB·화면 반영 → 되돌리기 또는 다음 상태)까지. AdsPower 쓰기는
    `zdev_` 그룹 안에서만 나간다(dev 서버 가드가 밖을 거부한다). **Instagram·Threads 공개 쓰기는
    ①b 에서도 하지 않는다**(③ 의 공개 쓰기 규칙 그대로). `.env`·토큰·덤프 데이터를 코멘트·로그에
    옮기지 않는다.
-4. **풀면서 재덤프** — 한 명령으로: `script/dev-checkout --release --resync --owner <주체> --token <2단계 토큰>`.
-   잠금을 쥔 채 main 복귀 → 서버 정지 → 운영 DB 재덤프(`dev-sync-db` — `db:migrate`·`dev-isolate` 포함) → 기동 →
-   `/up` 200 → 해제까지 한다. 풀고 나서 따로 덤프하던 예전 순서는 그 사이 남의 서버를 내릴 수 있었다(BoDAT #6772 이전).
-   **exit 0 이고 마지막 줄이 `ok  main(…)으로 돌렸고 운영 DB 를 다시 덤프한 뒤 잠금을 풀었습니다` 일 때만 끝난 것이다.**
-   ①b 를 밟았으면 **읽기만 했어도 생략하지 않는다** — runner 의 부수 쓰기(캐시·touch)와 브랜치 마이그레이션이
-   남는다. **재덤프까지가 테스트다**(흔적을 남기면 다음 검증이 그 데이터를 운영 상태로 오독한다).
+4. **풀기** — `script/dev-checkout --release --owner <주체> --token <2단계 토큰>`. 3001 서버를 내리고 dev-branch DB 를
+   **통째로 버린 뒤** 잠금을 푼다 — 다음 전환이 dev-main DB 를 새로 복사하므로 재덤프가 필요 없다(BoDAT #8493. 옛
+   `--release --resync` 의 `--resync` 는 받기만 하고 무시한다). dev-main(3000)은 그동안 그대로다.
+   **exit 0 이고 마지막 줄이 `dev-branch :3001 = 내림` 일 때만 끝난 것이다.** ①b 를 밟았으면 **읽기만 했어도 생략하지 않는다** —
+   잠금을 쥔 채 떠나면 60분 뒤 감시기가 만료로 풀 때까지 다른 ①b 가 모두 기다린다.
    **비0 이면 PR 코멘트로 끝내지 않는다** — 그 틱 Report 에
-   `BLOCKED: m2 dev 재덤프 실패 — <출력 마지막 줄> rc=<n> · 잠금 <주체> 유지 · 서버 <켜짐|꺼짐>` 한 줄을 올린다(서버
-   상태는 `curl -fsS http://127.0.0.1:3000/up` 로 잰다). 실패하면 잠금이 이 주체 이름으로 남는다 — 반쯤 교체된 DB 위에
-   남이 들어오지 않게 하는 스크립트 정책이다. 출력이 보여 주는 복구 명령으로 한 번 더 시도하고, 그래도 실패하면
-   잠금을 쥔 채 두고 보고한다.
-   **과도기 — #6772 이전에 딴 브랜치.** 4단계는 2단계로 띄운 **그 브랜치의** `dev-checkout` 이 돈다. 옛 판본이면
-   `--token`·`--resync` 를 몰라 **usage 로 끝난다(exit 64 — 아무것도 안 바뀌고 잠금은 그대로)**. 판정은 이 종료 코드로
-   한다 — 2단계 출력의 `잠금 토큰` 줄은 근거가 못 된다(토큰은 전환 **전**의 main 판본이 출력한다). exit 64 면
-   `--release --owner <주체>` 로 먼저 풀고(main 복귀), 이어서 main 판본으로 `--release --resync --owner <주체>` 를
-   돌린다. 그 사이 다른 주체가 잠그면 두 번째 명령은 아무것도 안 바꾸고 거부한다(exit 1·2) — 남의 서버를 내리지
-   않는다. 그때는 보유자를 인용해 "dev DB 더러움 — 재덤프 못 함" 으로 보고한다.
+   `BLOCKED: m2 dev-branch 내리기 실패 — <출력 마지막 줄> rc=<n> · 잠금 <주체> 유지 · 서버 <켜짐|꺼짐>` 한 줄을 올린다(서버
+   상태는 `curl -fsS http://127.0.0.1:3001/up` 로 잰다). 출력이 보여 주는 복구 명령으로 한 번 더 시도하고, 그래도 실패하면
+   잠금을 쥔 채 두고 보고한다(만료 감시기가 60분 뒤 다시 내린다).
 5. **기록** — 근거 줄 앞에 수단 `[m2 dev]` 를 적는다. m2 에서 본 것을 프로덕션 관측으로 바꿔 적지
    않는다.
 
-한 틱에 잠금은 **한 번**만 잡고, 그 안에서 여러 항목을 밟은 뒤 재덤프는 마지막에 한 번 한다.
+한 틱에 잠금은 **한 번**만 잡고, 그 안에서 여러 항목을 밟은 뒤 마지막에 한 번 푼다.
 
 **화면을 프로덕션에서 봐야 할 때 — 주소를 먼저 의심하라.** 크롬이
 `ERR_ADDRESS_UNREACHABLE` 인데 같은 호스트를 `curl` 은 200 으로 받으면, 서버가 죽은 게
@@ -269,7 +269,8 @@ fi
 
 ### ③ 실장비 워커 — ③-dev(배포 전) · ③-prod(배포 뒤)
 
-- **칸 ③ 은 둘이다.** 배포 **전**에는 ③-dev — BoDAT dev 워커 7대(`zdev_pc_*`, `zdev_` 그룹 — m2 dev 를 폴링한다).
+- **칸 ③ 은 둘이다.** 배포 **전**에는 ③-dev — BoDAT dev 워커 7대(`zdev_pc_*`, `zdev_` 그룹 — m2 dev-main(3000)을 폴링한다.
+  PR 브랜치(3001)에는 붙지 않으므로 ③-dev 는 머지 뒤 main 위에서 쓴다 — BoDAT #8493 결정 3).
   배포 **뒤**에는 ③-prod — 운영 TEST 워커(호스트명 `DESKTOP-O3BOREC`, 프로필 #18). **운영 TEST 워커는 배포 전에 쓰지
   않는다**(BoDAT `Plans/dev-isolation.md` 결정 6) — PR 브랜치·머지 전 코드를 운영 워커에 태우지 않는다.
 - **루프 세션은 m2(`ggq-m2`)에서 돈다**(2026-11-07 미니에서 옮겨 옴). m2 에는 `test` 호스트 별칭도 `~/bin/wexec` 도
@@ -282,7 +283,8 @@ fi
 - 레시피 테스트런: `aging_recipes` 행을 `test_claim` 으로 지정 워커/프로필에서 돌린다.
   ③-dev 는 `zdev_` 프로필, ③-prod 는 프로필 **#18** 이 기본이다 — **#20 은 맥 드라이런 에이전트 몫이라 워커에서 열면
   AdsPower 계정이 잠긴다.**
-- **③-dev 의 무장은 m2 dev DB 에 한다 — ①b 잠금 안에서**(그래서 구현 워커는 이 칸을 쓰지 않는다). ③-prod 는 prod DB 에
+- **③-dev 의 무장은 m2 dev-main DB 에 한다 — dev-main 잠금(BoDAT `script/dev-main lock`) 안에서**(그래서 구현 워커·verify-runner ①b 는
+  이 칸을 쓰지 않는다). ③-prod 는 prod DB 에
   무장한다.
 - `test_claim` 의 게이트는 **대상 집합만** 센다(옛 전역 인플라이트 라이브락 #2640 은 고쳐졌다 —
   프로필 지정이면 그 프로필이 진행 중일 때만 안 열린다). 그래도 안 걸리면 그것으로 칸 ③ 이 실패한
