@@ -611,6 +611,11 @@ items step 1's verifier excluded from the merge gate — a line dropped here is 
   - **Post-deploy marks `[기계]`·`[칸 …]`·`[건님]` require `(dev 불가: <reason>)` inside the line** (decision 18, 2026-11-14) — state the
     concrete reason it cannot be stepped on dev (e.g. `(dev 불가: 운영 DB 줄 수)`). Only `[dev]` lines are exempt
     (`[칸 ③] [dev]` passes too). A missing reason is the same exit 65.
+  - **BoDAT `[dev]` lines end with the means to step them** (BoDAT decision 22, ggqgga/BodaT#8330) — e.g. `(수단: zdev_TH_01 · 주입 dom_error)`.
+    Copy the means from the PR test plan when it is there; otherwise move the line as is and do not invent one (building the means is the implementing PR's job).
+  - **Do not move BoDAT "check on the next provisioning/install/deploy" lines** (BoDAT decision 21) — that check belongs to the script's self-check
+    (assertion · nonzero exit · red console summary / `/pcs` card / deploy report). If the PR added a self-check, drop the line and write one line
+    "자기검사가 대신함" in `## 변경 요약`; if such a line exists without a self-check, move it as `[건님] … (dev 불가: <reason>)` and write `자기검사 없음 — 결정 21` in `## 변경 요약`.
   - Repos other than BoDAT have no `[dev]`·`[기계]` — classify with no mark (normal for those repos) or with `[칸 ③-prod]` only.
 - **Carry lines verify-runner judged on the PR branch together with their tag.** If a PR test plan or linked-issue line
   ends with a BoDAT verdict tag `{판정 통과|실패|dev미비 · <missing thing> · PR#<M> <SHA> · <시각>}` (the old `dev미비 #N` still parses) (verify-runner 2-b) — even if it
