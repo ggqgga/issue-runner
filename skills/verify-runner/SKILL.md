@@ -188,7 +188,7 @@ E2E=pass 로 간주(코멘트에 `E2E: 해당 없음` 명시).
 **2-b. m2 dev 실측 — BoDAT 의 `[dev]` 줄 (#596).** 레포가 `ggqgga/BodaT` 이고 PR test plan·연결 이슈의
 열린 줄 가운데 **`[dev]` 표식이 있거나 운영 데이터 위의 쓰기 왕복·상태 전이가 증거인 줄**이 있으면, 사다리
 칸 ①b(`~/.claude/skills/issue-runner/references/live-verification-ladder.md` — 절차의 SSOT)를 **PR head
-브랜치**로 밟는다 — 띄우는 곳은 m2 **dev-branch(3001)** 다(BoDAT #8493 — 3000 dev-main 은 main 고정이라 잠금을 다투지 않는다). 해당 줄이 없거나 다른 레포면 skip(코멘트에 `m2 dev: 해당 없음`).
+브랜치**로 밟는다 — 띄우는 곳은 m2 **dev-branch(3001)** 다(BoDAT #8493 — 3000 dev-main 은 main 고정이라 잠금을 다투지 않는다). 해당 줄이 없거나 다른 레포면 skip(코멘트에 `m2 dev: 해당 없음`). 판정은 3001 `/up` 의 `X-Bodat-Sha` = PR head SHA 일 때만 적는다(사다리 ①b 3단계).
 - 잠금 주체는 `--owner verify-runner`. **한 틱에 잠금 한 번** — 그 안에서 해당 줄을 모두 밟고 풀기는
   마지막에 한 번(서버 내림·DB 버림 — 재덤프 없음). `--status` 출력의 `dev-branch:` 줄이 `(없음)` 이 아니거나(출력이 `잠금 없음` 한 줄이면 비어 있다) 07:05~08:00 이면 **밟지 않고 그린라이트도 내지 않는다**
   (BoDAT #7489 — 11-11 건님 결정 "dev 잠김으로 못 밟은 PR 은 머지하지 않고 기다린다"). 옛 규칙(줄을 열어 둔 채 통과시키고

@@ -68,6 +68,8 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
 3. **밟기** — 서버 값·쓰기는 **dev-branch 체크아웃에서** `cd ~/Projects/BODA/BoDAT-branch && bin/rails runner …`(자기 DB 사본을 쓴다),
    화면·요청은 `curl http://192.168.0.11:3001/…`(m2 LAN — m2 안에서는 `127.0.0.1:3001` 도 같다. 맥북 브라우저는 테일넷
    `http://ggq-m2.tailb5b30c.ts.net:3001` — 화면 상단 띠 "dev-branch · <브랜치> · <SHA>" 로 3000 과 구별한다).
+   **판정을 적기 전에 SHA 를 대조한다** — `curl -sI http://127.0.0.1:3001/up` 의 `X-Bodat-Sha` 가 PR head SHA 와 같아야 그 결과를
+   쓴다. 다르거나 헤더가 없으면 엉뚱한 서버(3000 dev-main·옛 프로세스)를 본 것이니 밟은 결과를 버리고 `[ ]` 로 둔다. 근거 줄에 그 SHA 를 적는다.
    **워커 경로 줄(claim → 브라우저 → result)은 밟지 않는다** — zdev 워커는 dev-main(3000)에만 붙는다. 그 줄은 `[ ]` 그대로 두고
    머지 뒤 BoDAT dev 회차가 main 에서 판정한다(dev-server-split 결정 3 — `dev미비` 꼬리표도 달지 않는다). 쓰기는 왕복(쓰기 → DB·화면 반영 → 되돌리기 또는 다음 상태)까지. AdsPower 쓰기는
    `zdev_` 그룹 안에서만 나간다(dev 서버 가드가 밖을 거부한다). **Instagram·Threads 공개 쓰기는
