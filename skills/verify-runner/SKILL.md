@@ -222,6 +222,11 @@ E2E=pass 로 간주(코멘트에 `E2E: 해당 없음` 명시).
   dev-main(3000)에만 붙고 PR 브랜치는 3001 에 뜬다). 그 줄은 `[ ]` 그대로 두고 꼬리표도 달지 않는다 — 머지 뒤 BoDAT dev 회차가 main 에서
   ③-dev 로 판정한다(closeout 이 배포 대기 이슈로 옮긴다). 그린라이트를 막지 않는다.
   **운영 TEST 워커(프로필 #18)·`ssh … test` 는 쓰지 않는다** — 배포 뒤 ③-prod 전용이다(BoDAT dev-isolation 결정 6).
+  - **워커 경로 줄을 ①b 에서 밟고 싶으면 BoDAT 행선지를 쓸 수 있다**(BoDAT #8531, `Plans/dev-worker-routing.md`) — 규칙이 아니라 방법이다.
+    잡은 슬롯 N(300N)에 PR head 가 떠 있는 동안 `ssh ggq-m2 '~/Projects/BODA/BoDAT-ops/script/dev-route add --profile <zdev uid> --to 300N --owner verify-runner'`
+    하면 그 프로필을 가진 zdev 워커가 다음 회차 하나를 300N 에서 돌고 3000 으로 돌아온다(기본 회차 1 · 만료 30분 · `list`·`rm <id>` ·
+    `dev-checkout --release` 가 그 슬롯 요청을 지운다). 무장은 300N 의 DB 에 하고, 판정 근거는 300N 로그의 `[aging] claim group=zdev_…` 와
+    워커 로그의 `[route 300N]` 줄이다. 워커 코드는 main 그대로라 PR 이 `app/services/worker/` 를 바꿨으면 이 길로 판정하지 않고 위대로 둔다.
 - **dev 에 없어서 못 밟은 줄**(잠김·시간 상한이 아닌 것)은 보류 사유가 아니다 — 사다리 문서 「dev 에 없어서 못 밟은 줄」 대로
   **별도 이슈를 만들지 않는다**(BoDAT 결정 16) — 그 줄 끝에 꼬리표
   `{판정 dev미비 · <없는 것> · PR#<M> <PR head SHA> · <MM-DD HH:MM>}` 만 단다(줄은 `[ ]` 그대로). 이 꼬리표가 배포를 막고
