@@ -41,6 +41,13 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
 **dev-branch**(`~/Projects/BODA/BoDAT-branch`, 포트 3001)를 띄우고 내린다(BoDAT #8493 — 플랜 `Plans/dev-server-split.md`).
 브랜치 전환이 dev-main(3000)을 건드리지 않으므로, dev 회차·main 추종과 잠금을 다투지 않는다.
 
+**슬롯(BoDAT #8530·#8534)** — dev-branch 는 슬롯 1~3 이다(슬롯 N = 포트 `300N` · 체크아웃 `~/Projects/BODA/BoDAT-branch-N` ·
+그 체크아웃의 잠금, 슬롯 1 만 체크아웃 이름이 `BoDAT-branch`). 아래 절차의 `3001`·`BoDAT-branch` 는 슬롯 1 의 값이다.
+대기열(`script/dev-queue`)로 잡았으면 **성공 출력 첫 줄 `slot: <N>` 이 내 슬롯**이다 — 그때는 이 칸의 모든 자리를 N 으로 바꾼다:
+주소 `:300N`(전환 마지막 줄 `dev-branch :300N = <브랜치> <SHA 8자>`) · `/up` SHA 대조 `127.0.0.1:300N` · runner 는 `BoDAT-branch-N` 에서 ·
+풀기 `--release --owner <주체> --token <토큰> --slot N`(마지막 줄 `dev-branch :300N = 내림`) · 꼬리표 `script/dev-verdict-mark --server branch --pr <M> --slot N …`.
+대기열 없이 직접 잡으면(`--slot` 없이) 슬롯 1 이다. 슬롯을 섞으면 남의 서버를 검증하고 자기 슬롯은 60분 만료까지 잠긴다.
+
 1. **잠금 확인** — `script/dev-checkout --status` 의 출력이 정확히 `잠금 없음` 이거나 `dev-branch: (없음)` 줄을 담아야 한다
    (dev-main 잠금은 ①b 를 막지 않는다 — 출력은 잠금이 하나라도 있으면 `dev-main: …`·`dev-branch: …` 두 줄이다).
    ⚠️ 이 명령은 **잠겨 있어도 exit 0** 이다 — `&&` 로 다음 명령을 잇지 말고 출력을 비교하라

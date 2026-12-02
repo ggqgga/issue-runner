@@ -199,8 +199,9 @@ E2E=pass 로 간주(코멘트에 `E2E: 해당 없음` 명시).
      `ssh ggq-m2 '~/Projects/BODA/BoDAT-ops/script/dev-queue --owner verify-runner --branch <PR head 브랜치> --pr <M> --timeout 1200'`
      를 **포그라운드**로. 대기열은 main 을 따라가는 BoDAT-ops 의 것을 부른다(dev 체크아웃은 잠금 보유자 브랜치라 옛 판본일 수 있다).
      대기 중 10초마다 `waiting: <N>` 줄이 나온다(하트비트 — ssh 가 끊기면 m2 쪽 대기표가 스스로 사라진다).
-     - exit 0 → 차례가 와서 잠금을 잡고 PR 브랜치로 전환까지 끝났다. 출력의 토큰을 받아 이 단계를 그대로 밟고, 끝나면 평소처럼
-       `script/dev-checkout --release --owner verify-runner --token <토큰>`(마지막 줄 `dev-branch :3001 = 내림`).
+     - exit 0 → 차례가 와서 잠금을 잡고 PR 브랜치로 전환까지 끝났다. 출력 첫 줄 `slot: <N>` 이 받은 슬롯이다(BoDAT #8534) — 이 단계의
+       `3001`·`BoDAT-branch` 를 모두 슬롯 N 의 값(`300N`·`BoDAT-branch-N`)으로 바꿔 밟는다(사다리 ①b 「슬롯」). 출력의 토큰을 받아 밟고, 끝나면
+       `script/dev-checkout --release --owner verify-runner --token <토큰> --slot N`(마지막 줄 `dev-branch :300N = 내림` — 슬롯 1 이면 `--slot` 생략 가능).
      - exit 124(1200초 상한 — 기다림에만 걸리고 전환 중에는 걸리지 않는다) → **flake_retry** 로 끝낸다(`verify-unpick` — 아래 ④).
        다음 틱이 `flow:verify` FIFO 로 다시 집는다. 이 틱의 ⑤ Drain 은 이미 처리한 PR 을 건너뛰므로 같은 틱 안에서 다시 집지 않는다.
      - 그 밖(전환 실패 등) → 전환 실패 출력을 인용하고 ④ 재디스패치가 아니라 `verify-held --reason ladder`(dev 쪽 문제다).
