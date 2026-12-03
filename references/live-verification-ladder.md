@@ -10,7 +10,7 @@
 | 칸 | 어느 박스에서 | 명령 | 판정 대상 | 실패 출력 인용법 |
 |---|---|---|---|---|
 | ①a dev — 빈 DB | 루프가 도는 박스(m2 `ggq-m2`)의 워크트리 또는 맥북 | `bin/rails test <파일>` · `bin/rails runner '<식>'`(픽스처·시드 수준 DB) | 서버 로직·분기·렌더 — 운영 데이터가 없어도 판정되는 것 | 명령 한 줄 + stdout/stderr **마지막 20줄** |
-| ①b dev — m2 덤프(쓰기 가능) | **BoDAT 만** — m2(`ssh ggq-m2`) dev-branch: 체크아웃 `~/Projects/BODA/BoDAT-branch`, 주소 `http://192.168.0.11:3001`(BoDAT #8493 — 브랜치는 3001, 3000 dev-main 은 main 고정) | dev-branch 잠금 → `script/dev-checkout <브랜치> --owner <주체>` → `bin/rails runner`·`curl` 로 쓰기 왕복 → `--release`(서버 내림·DB 버림, 아래 상세) | 운영 데이터 위의 화면·필터·상태 전이 · 쓰기 경로 왕복 · `[dev]` 표식 줄. 워커 경로 줄(claim→outcome)은 **머지 뒤 dev-main** 몫(zdev 워커는 3000 에만 붙는다) | 명령 한 줄 + 마지막 20줄 · 잠겨 있었으면 `--status` 출력 그대로 |
+| ①b dev — m2 덤프(쓰기 가능) | **BoDAT 만** — m2(`ssh ggq-m2`) dev-branch: 체크아웃 `~/Projects/BODA/BoDAT-branch`, 주소 `http://192.168.0.11:3001`(BoDAT #8493 — 브랜치는 3001, 3000 dev-main 은 main 고정) | dev-branch 잠금 → `script/dev-checkout <브랜치> --owner <주체>` → `bin/rails runner`·`curl` 로 쓰기 왕복(화면 줄은 브라우저 — 3단계) → `--release`(서버 내림·DB 버림, 아래 상세) | 운영 데이터 위의 화면·필터·상태 전이 · 쓰기 경로 왕복 · `[dev]` 표식 줄. 워커 경로 줄(claim→outcome)은 **머지 뒤 dev-main** 몫(zdev 워커는 3000 에만 붙는다) | 명령 한 줄 + 마지막 20줄 · 잠겨 있었으면 `--status` 출력 그대로 |
 | ② 워커 런타임(워커 PC 없이) | 루프 박스(m2) 또는 맥북 — 워커 PC 없이 | BoDAT 레포 `bin/dry-run <레시피|블록>`(claim 무관 · **`zdev_` 프로필만** — AdsPower 는 운영과 같은 계정이다) · AdsPower Local API 는 **미니 경유 릴레이 포트 50325** | 워커 런타임 스텝·블록 동작·AdsPower 호출 | 명령 한 줄 + `dry_run.log` 마지막 20줄(로그는 완주 시점에 일괄 flush) |
 | ③-dev dev 워커(실장비, **배포 전**) | **BoDAT 만** — m2(또는 맥북)에서 `ssh bodat-mini 'ssh zdev_pc_<…> "<cmd>"'` **미니 경유** | `aging_recipes` 행을 `test_claim` 으로 dev 워커(`zdev_` 그룹)·`zdev_` 프로필에서 실행 — **무장은 m2 dev-main DB 에, dev-main 잠금 안에서**(머지 뒤 BoDAT dev 회차·사람 — PR 브랜치 ①b 는 이 칸을 쓰지 않는다) · 막히면 `bin/dry-run` 우회 | 실 워커 행동·실제 화면(배포 전 판정) | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/m2 dev `[aging]` claim 원장 마지막 20줄 |
 | ③-prod 운영 TEST 워커(실장비, **배포 뒤 전용**) | m2(또는 맥북)에서 `ssh bodat-mini 'ssh test "<cmd>"'` **미니 경유** | prod DB 에 무장 · `test_claim`/`bin/dry-run` · 프로필 **#18** 기본 — **배포 전에는 쓰지 않는다**(BoDAT `Plans/dev-isolation.md` 결정 6) | 배포된 코드의 실 워커 행동·실제 화면 | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/서버 `[aging]` claim 원장 마지막 20줄 |
@@ -77,6 +77,12 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
    `http://ggq-m2.tailb5b30c.ts.net:3001` — 화면 상단 띠 "dev-branch · <브랜치> · <SHA>" 로 3000 과 구별한다).
    **판정을 적기 전에 SHA 를 대조한다** — `curl -sI http://127.0.0.1:3001/up` 의 `X-Bodat-Sha` 가 PR head SHA 와 같아야 그 결과를
    쓴다. 다르거나 헤더가 없으면 엉뚱한 서버(3000 dev-main·옛 프로세스)를 본 것이니 밟은 결과를 버리고 `[ ]` 로 둔다. 근거 줄에 그 SHA 를 적는다.
+   **화면 줄(클릭·서랍·눈확인처럼 렌더링과 JS 동작이 증거인 줄)은 `curl` 로 닫지 않고 브라우저로 밟는다**(BoDAT #8512 — `curl` 쓰기 왕복만
+   하고 서랍 클릭 줄을 `{판정 건님}` 으로 넘겼는데, 머지 뒤 헤드리스로 밟으니 통과였다). 순서는 BoDAT `e2e-test` 와 같다:
+   ① `playwright-cli`(헤드리스 Chromium — m2 PATH 에 있다) `-s=<세션> open http://127.0.0.1:300N/…` → `snapshot`·`click <ref>`·`eval`·`screenshot`
+   — 쓰기는 화면에서 하고 DB 반영은 `bin/rails runner` 로 대조, 끝나면 `close` ② CDP 로 평가 못 하는 것(OS 대화상자·파일 선택창·브라우저 자체 UI)은
+   agent-desktop MCP. 근거 줄에 누른 요소·요청 상태코드·DB 값·스크린샷 경로를 적는다. 두 층 모두 도구가 서지 않았으면(설치·권한 오류) 그 줄은
+   `[ ]`·꼬리표 없이 두어 머지 뒤 BoDAT dev 회차가 같은 순서로 밟게 한다(워커 경로 줄과 같은 취급) — `{판정 건님}` 으로 넘기지 않는다.
    **워커 경로 줄(claim → 브라우저 → result)은 밟지 않는다** — zdev 워커는 dev-main(3000)에만 붙는다. 그 줄은 `[ ]` 그대로 두고
    머지 뒤 BoDAT dev 회차가 main 에서 판정한다(dev-server-split 결정 3 — `dev시험조건필요` 꼬리표도 달지 않는다). 쓰기는 왕복(쓰기 → DB·화면 반영 → 되돌리기 또는 다음 상태)까지. AdsPower 쓰기는
    `zdev_` 그룹 안에서만 나간다(dev 서버 가드가 밖을 거부한다). **Instagram·Threads 공개 쓰기는
