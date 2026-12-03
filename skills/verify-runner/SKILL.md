@@ -295,9 +295,23 @@ CLAUDE.md "보안 경계 경로" 절과 겹치면 같은 코멘트에 한 줄을
 한 번 무인 검토한다(2026-11-13 — `claude-security` 는 자동화에 쓰지 않는다). CLAUDE.md 에 그 절이 없는
 레포는 표식을 생략한다.
 
+**3-d. 재반영(`reland`) 대조 — 연결 이슈에 `reland` 라벨이 있을 때만(BoDAT #8624).** 재반영 PR 은 deploy-cycle 이 승격 막힘으로
+되돌린 원 PR 을 바뀐 main 위에 다시 얹는 일이고, 기능 변경이 아니다. Codex 는 이 계약을 모르므로 세션이 직접 대조한다. 원 PR 번호는
+이슈 본문 `## 원 정보` 절의 `원 PR #<M>` 이다. 둘 중 하나라도 걸리면 **codex 결과와 무관하게 BLOCKER**(④ 재디스패치 — 사유 `reland BLOCKER: <무엇>`):
+- **원 PR 밖 변경** — `git diff --name-only origin/<default>...HEAD` 의 파일 중 `gh pr view <M> --repo <repo> --json files -q '.files[].path'`
+  에 없는 파일이 있고, 그 파일이 PR 본문 `## range-diff` 절에 충돌 해결로 설명돼 있지 않다.
+- **range-diff 설명 누락** — PR 본문에 `## range-diff` 절이 없거나, 절이 비었다(차이가 없으면 `차이 없음` 한 줄이 있어야 한다).
+결과는 `검증자 리뷰:` 코멘트 끝에 `reland 대조: 통과` 또는 `reland 대조: BLOCKER — <무엇>` 한 줄로 붙인다.
+
+**3-e. 머지 관문 — ✅ 를 찍기 전(BoDAT #8623).** `$SCRIPTS/merge-gate-hook.sh <repo> <pr>` 를 부른다. 레포 체크아웃에
+`script/merge-gate` 가 있으면 그 레포 판본이 PR 본문을 판정하고, 없으면 0 이다. exit 1(PR 브랜치에서 이미 `건님`·`실패` 판정을
+받았거나 꼬리표 형식이 어긋난 체크 안 된 줄이 있음)·exit 2(관문 조회 실패)면 ✅ 대신 ④ **held** 로 간다 — 사유
+`머지 관문 막힘: <stdout 첫 줄 또는 stderr 한 줄>`, `--reason policy --note "<같은 줄>"`. 그런 PR 이 closeout 으로 넘어가 머지되면
+main 에 승격하면 안 되는 커밋이 섞여 정기 승격 전체가 그 커밋에서 선다(12-03 PR #8507 → 뒤 42건 정체).
+
 ## ④ Classify — 판정과 인계
 
-**passed** — E2E pass(또는 해당 없음) + ③-2-b m2 dev 실측 실패 0 + (codex BLOCKER 0 **또는** ③-3′ 자체 리뷰 완료):
+**passed** — E2E pass(또는 해당 없음) + ③-2-b m2 dev 실측 실패 0 + (codex BLOCKER 0 **또는** ③-3′ 자체 리뷰 완료) + ③-3-d reland 대조 통과(해당 시) + ③-3-e 머지 관문 exit 0:
 1. (③-3 / 3′ 에서 `검증자 리뷰:` 코멘트 이미 남김)
 2. **사람 코멘트 확인(✅ 를 찍기 전 필수, #379).** `$SCRIPTS/pr-comments.sh <repo> <pr>` 로
    코멘트 전량을 읽고 **그 자리에서 배열 길이(= 전체 코멘트 수)를 적어 둔다** — 다음
@@ -365,7 +379,7 @@ CLAUDE.md "보안 경계 경로" 절과 겹치면 같은 코멘트에 한 줄을
    코멘트를 읽고 고친 뒤 다시 `flow:verify` 로 넘긴다(worker-template 절차). **redispatched 종료.**
    (연결 이슈가 없으면 재디스패치 불가 → held 로 폴백.)
 
-**held** — 연결 이슈 부재 · 또는 E2E 가 실장비를 요구해 못 돈 경우(**리뷰 반송 상한은 더 이상
+**held** — 연결 이슈 부재 · ③-3-e 머지 관문 막힘 · 또는 E2E 가 실장비를 요구해 못 돈 경우(**리뷰 반송 상한은 더 이상
 held 사유가 아니다** — N = 2 는 ③-3′ 가 완료로 흡수한다):
 `gh pr comment <pr> --repo <repo> --body "검증 보류: <사유> — 사람 확인 필요
 <!-- bodat:worker -->"` + `$SCRIPTS/transition.sh verify-held <repo> <issue|-> <pr> --reason <conflict|policy|ladder> [--note "<질문 한 줄>" — policy·conflict 필수]`

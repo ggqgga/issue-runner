@@ -115,6 +115,11 @@ description: 이슈를 issue-runner 루프에 넘기기 전 마감 체크리스�
 
 ## 마감
 
+**기계 발행 이슈는 이 체크리스트를 다시 거치지 않는다** — `spinoff`(closeout 6단계 파생)와 `reland`(BoDAT #8624 —
+deploy-cycle 이 승격 막힘으로 되돌린 PR 을 바뀐 main 위에 다시 얹는 재반영 이슈)는 발행 헬퍼가 양식을 채워 바로 `agent-ready`
+로 낸다. 둘 다 상태가 아니라 **출처 표시** 라벨이다. `reland` 본문의 「왜 — 기능 변경이 아님」·「하지 말 것」 절은 워커·검증자가
+읽는 계약이라 트리아지에서도 고치거나 빼지 않는다.
+
 전 항목 통과 → `gh issue edit <N> --repo <owner/repo> --add-label agent-ready` +
 우선순위 라벨. 하나라도 미통과 → 보완할 내용을 사용자에게 보고하고 라벨을 붙이지 않는다.
 
@@ -167,8 +172,8 @@ description: 이슈를 issue-runner 루프에 넘기기 전 마감 체크리스�
 
    각 레포에서
    `gh issue list --repo <owner/repo> --state open --limit 200 --json number,title,labels,body`
-   로 수집하고, 결과에서 agent-ready·agent:claimed·needs-human 라벨이 이미 있는
-   이슈를 제외한다. 수집 결과 건수가 limit(200)에 도달하면 보고서에
+   로 수집하고, 결과에서 agent-ready·agent:claimed·needs-human·reland 라벨이 이미 있는
+   이슈를 제외한다(`reland` 는 기계 발행 — 위 「마감」 절). 수집 결과 건수가 limit(200)에 도달하면 보고서에
    **"수집 상한 도달 — 누락 가능"** 경고를 표기한다 — 조용한 누락 금지.
 2. **분류**: 각 이슈를 위 체크리스트 10항목에 대조해 셋 중 하나로 분류한다:
    - **READY** — 체크리스트 통과. 부착할 우선순위(P0/P1) 제안을 포함한다.

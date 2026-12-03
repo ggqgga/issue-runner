@@ -144,6 +144,11 @@ context — the issue body is the only spec.
 
 ## Closing
 
+**Machine-issued issues do not go through this checklist again** — `spinoff` (closeout step-6 derivation) and `reland` (BoDAT #8624 —
+a re-land issue that puts a PR deploy-cycle reverted for a promotion block back on top of the changed main) are filled in by the issuing helper
+and go straight to `agent-ready`. Both are **provenance** labels, not states. The 「왜 — 기능 변경이 아님」 and 「하지 말 것」 sections of a
+`reland` body are the contract the worker and verifier read, so triage does not edit or drop them either.
+
 All items pass → `gh issue edit <N> --repo <owner/repo> --add-label agent-ready` +
 a priority label. Any item fails → report what needs fixing to the user and do not
 attach the label.
@@ -210,8 +215,8 @@ label them").
 
    In each repo, collect with
    `gh issue list --repo <owner/repo> --state open --limit 200 --json number,title,labels,body`
-   and exclude issues that already have the agent-ready, agent:claimed, or
-   needs-human label. If the result count reaches the limit (200), flag the report
+   and exclude issues that already have the agent-ready, agent:claimed,
+   needs-human, or reland label (`reland` is machine-issued — see 「Closing」 above). If the result count reaches the limit (200), flag the report
    with a **"collection limit reached — possible omissions"** warning — no silent
    truncation.
 2. **Classify**: check each issue against the 10 checklist items above and sort it
