@@ -16,7 +16,7 @@ repo="${1:?usage: setup-labels.sh <owner/repo>}"
 #                재정의된 뒤 A 에서 이리로 옮겼다. 사람이 볼 일이 없다는 점에서 hold:ladder
 #                와 같은 처지: 루프(deploy-cycle)가 스스로 집어가는 레인이라 목록을 훑는
 #                사람이 "내 차례" 로 읽으면 안 된다)
-#   C 분류/메타 = flow:codex · spinoff · epic · dup · loop-dashboard · full-cycle
+#   C 분류/메타 = flow:codex · spinoff · reland · epic · dup · loop-dashboard · full-cycle
 #                (+ block-issue.sh 의 blocked-by:*)
 # 색은 어떤 스크립트도 읽지 않는 **순수 표시값**이지만, 목록을 훑는 사람이 "지금 내 차례인가"
 # 를 색만으로 가르는 축이라 임의로 바꾸면 축이 무너진다 — 옛 팔레트가 정확히 거꾸로였다
@@ -100,6 +100,11 @@ gh label create "verify:반송" --repo "$repo" --color 7A9FE8 \
 # 것을 설명으로 못박는다(플랜 4단계). 읽는 곳은 loop-status 의 `파생` 집계 하나뿐, 게이트 0곳.
 gh label create "spinoff" --repo "$repo" --color D0D7DE \
   --description "출처 표시(상태 아님) — closeout 6단계가 부모 PR/이슈에서 갈라 낸 파생 이슈" --force
+# `reland` 도 출처 축이다(BoDAT #8624) — deploy-cycle 이 승격 막힘으로 되돌린 PR 을 바뀐 main 위에 다시 얹는
+# 재반영 이슈. spinoff 처럼 기계가 발행하자마자 `agent-ready` 로 가고, 워커·검증자는 이 라벨로 「기능 변경 아님」을
+# 알아본다(issue-runner 프롬프트 인라인 · verify-runner 판정 기준). 색은 spinoff 와 같은 C 티어 회색조.
+gh label create reland --repo "$repo" --color D0D7DE \
+  --description "출처 표시(상태 아님) — deploy-cycle 이 승격 막힘으로 되돌린 PR 을 바뀐 main 위에 다시 얹는 재반영 이슈(#8624)" --force
 gh label create "deploy-wait" --repo "$repo" --color 17A2B8 \
   --description "closeout 4단계·full-cycle §7 배포 대기 이슈 — deploy-cycle 레인 (사람 정지 아님)" --force
 # 배포 뒤 검증 레인(BoDAT #5197) — deploy-cycle ⑤ 가 배포 대기 이슈에 남은 `- [ ]` 를 옮겨 발행하는

@@ -419,6 +419,11 @@ A `harvesting` event = closeout is in progress → **leave it alone** (no repair
       (`general-purpose` with `model: "opus"` if codex is not installed). Copy the worker exit report's `pre-review: <value>` line into
       ④ Report (absence is a line too) — the nested pre-reviewer (template step 9-b) needs nothing from the
       dispatcher (rationale §14).
+      **If the issue has the `reland` label, inline one line at the very top of the prompt** (BoDAT #8624 — a double safeguard with the body's 「왜」 section):
+      **"This issue is not a feature change — it re-lands, on the changed main, an original PR that deploy-cycle reverted for a promotion block.
+      Cherry-pick the original PR's merge commit per the body's Plan and resolve only the conflicts. Do not change or improve the original PR's behavior or scope; list the
+      differences from the original PR (the conflict resolutions) line by line in the PR body's `## range-diff` section. If it only resolves by changing
+      either side's behavior, do not fix it — stop with `BLOCKED:`."** Dispatch eligibility and ordering are the same as for ordinary issues.
       **If the issue was resumed, inline two more things in the prompt.** If any **comment** carries the marker
       `<!-- ladder-resume: N -->`, the issue was revived by ①'s resume sweep, and the number of such comments is
       which resume this is. Quoted markers do not count, and the full comment set is read with `pr-comments.sh`

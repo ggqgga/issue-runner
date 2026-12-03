@@ -466,7 +466,16 @@ worktree (`make-worktree.sh`) is not needed at this step — step 3 secures its 
 **Step 2 — merge gate.** The merge command **must pass `--repo <repo>`** — closeout merges PRs in repos
 outside cwd, so the ci-gate hook has to query that repo via `--repo` or it hits fail-closed (#47). Gate
 conditions: `$SCRIPTS/closeout-ci-pass.sh <repo> <pr>` (exit 0) + the worker's `검증자 리뷰:` comment has 0
-BLOCKERs + re-confirm `gh pr view <pr> --repo <repo> --json mergeable` ≠ CONFLICTING.
+BLOCKERs + re-confirm `gh pr view <pr> --repo <repo> --json mergeable` ≠ CONFLICTING + the **merge gate**
+`$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0 (BoDAT #8623).
+- **Merge gate.** If the repo's origin default branch has `script/merge-gate`, that version judges the PR body; a repo without one is 0
+  (a stale local checkout missing the gate file does not pass — the hook runs the fetched default branch in a temporary worktree).
+  **Any non-zero exit blocks the merge** — exit 1 is a block the repo's gate decided (`머지 관문 막힘: <gate stdout lines>`), anything else (2 undecidable · 64 · 127 etc.) is
+  `머지 관문 판정 불가: <one stderr line>`. Leave that line⏎`<!-- bodat:worker -->` on the PR **once** (do not re-post if a comment with the same body
+  already exists), then `$SCRIPTS/transition.sh closeout-blocked <repo> <issue|-> <pr> --reason policy --note '<first line>'` (single quotes — blocked lines contain `"`·`$`·backticks)
+  → **blocked exit**. Do not attach `needs-human` directly (#244 — machine stops are `hold:policy`, a human call is `policy-kept` after re-review).
+  It clears when that line's verdict changes (Gun's answer → tag `통과`); if the label clears and it is picked again, it passes through this gate again.
+  Rationale: on 12-02 PR #8507 merged 1 minute after `판정 건님`, so the 12-03 scheduled promotion was 0 (42 commits stalled behind it).
 - **Re-verifying a rebased HEAD (`revalidate:true` pre-gate, #70).** If the candidate ② Pick took has
   `revalidate` true (= `closeout-ci-pass.sh` exited 2 — the current HEAD's local CI cache is empty, i.e. "not
   a fail but never run"), re-verify the current HEAD **before** judging the exit-0 gate above: one call to
