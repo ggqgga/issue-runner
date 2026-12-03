@@ -189,6 +189,7 @@ noissue_gate "{\"body\":\"(no-issue)\",\"files\":[],$URL}"
 [ "$RC" = 2 ] && ok || bad "⑷ 파일 목록 비어 판정 불가 → exit $RC (기대 2 — fail-closed)"
 
 # 레포의 변경 레인이 ops(장치 레인)면 배포 대기 이슈가 필요 없다 — (no-issue) 코드 PR 도 통과(#661).
+rm -f "$LANE_LOG"
 LANE_OUT=ops LANE_RC=0 noissue_gate "{\"body\":\"(no-issue)\",\"files\":[{\"path\":\"script/x.rb\"}],$URL}"
 [ "$RC" = 0 ] && [ "$(cat "$LANE_LOG")" = "o/r script/change-lane --pr 5" ] && ok \
   || bad "⑷ 코드+(no-issue)+레인 ops → exit $RC (기대 0 — 장치 레인은 배포 대기 불필요) args=[$(cat "$LANE_LOG")] err=[$ERR]"
@@ -216,6 +217,7 @@ case "$ctx" in
 esac
 
 # 레인 ops 면 발행을 요구하지 않는다(#661) — 판정 실패는 위(기본 스텁 = 판정 실패)처럼 그대로 요구한다.
+rm -f "$LANE_LOG"
 out=$(printf '{"tool_input":{"command":"gh pr merge 5 --repo o/r --squash"}}' \
   | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" LANE_OUT=ops LANE_RC=0 PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
 [ -z "$out" ] && [ "$(cat "$LANE_LOG")" = "o/r script/change-lane --pr 5" ] && ok \
