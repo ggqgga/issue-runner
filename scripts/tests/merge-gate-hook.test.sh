@@ -81,6 +81,16 @@ git -C "$tmp/renamed.git" symbolic-ref HEAD refs/heads/trunk
 run acme/renamed 1
 [ "$RC" = 1 ] && ok || bad "기본 브랜치가 바뀌면 로컬 origin/HEAD 가 아니라 원격 HEAD 의 관문을 돌린다 (rc=$RC)"
 
+echo "── repo-script.sh — 변경 레인(BoDAT #8659)이 같은 길을 쓴다 ─────────"
+# 레인 판정은 stdout 한 단어와 임의 인자를 그대로 받아야 하고, 스크립트가 없는 레포는 빈 출력 0(호출부가 code 로 읽음)이다.
+OUT=$(GATE_RC=1 GATE_LOG="$tmp/gate.log" ISSUE_RUNNER_REPOS_CONF="$tmp/repos.conf" ISSUE_RUNNER_PROJECTS_ROOT="$ROOT" \
+  bash "$DIR/repo-script.sh" acme/gated script/merge-gate --pr 7 2>/dev/null); RC=$?
+[ "$RC" = 1 ] && [ "$OUT" = "막힘 PR #--pr: 건님 판단 대기 — - [ ] [dev] x" ] && [ "$(cut -d' ' -f2- "$tmp/gate.log")" = "--pr 7" ] \
+  && ok || bad "repo-script 는 인자·stdout·종료 코드를 그대로 넘긴다 (rc=$RC out=$OUT)"
+OUT=$(ISSUE_RUNNER_REPOS_CONF="$tmp/repos.conf" ISSUE_RUNNER_PROJECTS_ROOT="$ROOT" \
+  bash "$DIR/repo-script.sh" acme/nogate script/change-lane --pr 7 2>/dev/null); RC=$?
+[ "$RC" = 0 ] && [ -z "$OUT" ] && ok || bad "스크립트 없는 레포 → 빈 출력 0 (rc=$RC out=$OUT)"
+
 echo "── 판정 불가는 2 ─────────────────────────────────────────"
 run acme/missing 0
 [ "$RC" = 2 ] && ok || bad "체크아웃 없음 → 2 (rc=$RC)"

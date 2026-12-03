@@ -639,6 +639,11 @@ items step 1's verifier excluded from the merge gate — a line dropped here is 
 **Branch — if you merged, always create a promotion ticket (user decision, 2026-08-16). A merged PR files
 exactly one deploy-wait issue, without exception.** Do not judge — test-only or a one-line comment, being
 merged means it entered the promotion scope, and that fact must be visible to a human.
+**The only exception is a lane the repo itself decides** (BoDAT #8659): before issuing, call
+`$SCRIPTS/repo-script.sh <repo> script/change-lane --pr <pr>`; if stdout is exactly `docs` or `ops` (docs lane · ops lane — the
+promotion gate passes them by the same judgment), do not issue and leave one PR comment
+`배포 대기 이슈 생략: <lane> 레인 (script/change-lane)`. Anything else (`code` · empty output = repo without the script · non-zero
+exit) issues — when the judgment fails, issue (fail-closed: a code commit without an issue is blocked by the promotion gate).
 
 - **Issuance command (required form — never substitute prose).** The whole issuance procedure — title shape ·
   body sections · labels · the 3-rung missing-label ladder · label readback right after issuance · the PR

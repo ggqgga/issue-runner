@@ -157,6 +157,9 @@ bash scripts/tests/smoke-tally.test.sh
 echo "[test] deploy-wait-issue.sh 배포 대기 발행 격자 — 제목·절 파싱 계약·(승격만)·라벨 3단 사다리 (#446)"
 bash scripts/tests/deploy-wait-issue.test.sh
 
+echo "[test] merge-gate-hook.sh·repo-script.sh 레포 스크립트 훅 — origin 기본 브랜치 판본·없는 레포 0·판정 불가 2 (BoDAT #8623·#8659)"
+bash scripts/tests/merge-gate-hook.test.sh
+
 echo "[test] make-worktree.sh --sync 격자 — 원격 head 강제 동기화·더티 거부·untracked 무해·원격 부재 (#445)"
 bash scripts/tests/make-worktree.test.sh
 
