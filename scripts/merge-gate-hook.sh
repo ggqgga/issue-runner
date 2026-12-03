@@ -5,7 +5,7 @@
 # (관문은 레포가 정한다 — 이 스크립트는 판정하지 않는다). 관문의 stdout(막힌 줄마다 한 줄)은 그대로 흘려보낸다.
 #
 # 종료 코드: 0 머지 가능(관문 통과 또는 관문 없음) · 1 관문 막힘 · 2 판정 불가(체크아웃 없음·fetch 실패·관문 실행 불가·
-# 관문 조회 실패·예외 — 판정을 못 했으니 머지하지 않는다) · 64 usage.
+# 기본 브랜치·관문 조회 실패·예외 — 판정을 못 했으니 머지하지 않는다) · 64 usage.
 #
 # 왜 작업 트리가 아니라 origin 기본 브랜치인가: 로컬 체크아웃은 낡았거나 다른 브랜치일 수 있다(BoDAT 메인 체크아웃은
 # detached HEAD 로 며칠 뒤처진 채 있곤 한다). 작업 트리에 관문 파일이 없다는 이유로 0 을 내면, 관문에 옵트인한 레포의
@@ -27,7 +27,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 dir="$(bash "$here/repo-dir.sh" "$repo")" || fail "경로 해석 실패"
 [ -d "$dir" ] || fail "체크아웃 없음($dir)"   # repo-dir.sh 는 없는 경로도 찍고 0 으로 끝난다
 git -C "$dir" fetch -q origin 2>/dev/null || fail "git fetch origin 실패"
-ref=$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD) || ref=origin/main
+# 기본 브랜치는 원격이 지금 알리는 HEAD 로 정한다 — 로컬 refs/remotes/origin/HEAD 는 fetch 가 갱신하지 않아, 기본 브랜치 이름이
+# 바뀌면 옛 브랜치를 가리킨 채 남는다(옛 브랜치에 관문이 없으면 옵트인 레포가 0 으로 샌다 — PR #654 Codex 2차).
+head=$(git -C "$dir" ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\(.*\)	HEAD$|\1|p')
+[ -n "$head" ] || fail "origin 기본 브랜치 조회 실패"
+ref="origin/$head"
 git -C "$dir" rev-parse -q --verify "$ref^{commit}" >/dev/null || fail "$ref 없음"
 
 entry=$(git -C "$dir" ls-tree "$ref" script/merge-gate) || fail "git ls-tree $ref 실패"

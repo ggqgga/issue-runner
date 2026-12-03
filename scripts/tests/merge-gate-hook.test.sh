@@ -6,6 +6,7 @@
 #   ⑵ 관문 0·1 은 그대로, 1 의 막힘 줄은 stdout 으로 흘려보낸다
 #   ⑶ 관문의 그 밖의 종료는 2 로 모은다 — 호출부가 "막힘" 과 "판정 못 함" 을 가른다
 #   ⑷ 관문은 origin 기본 브랜치 판본에서 PR 번호 하나로 불린다 — 로컬 체크아웃이 낡아 관문 파일이 없어도 새지 않는다(PR #654 리뷰)
+#   ⑷' 기본 브랜치는 원격이 지금 알리는 HEAD — 이름이 바뀌어 로컬 origin/HEAD 가 옛 브랜치를 가리켜도 새지 않는다(Codex 2차)
 #   ⑸ 판정을 못 하면 0 이 아니라 2 — 체크아웃 없음 · 관문 실행 권한 없음
 #
 # bats 미도입 레포라 다른 scripts/tests/*.test.sh 와 같은 순수 bash assert 관행을 따른다.
@@ -69,6 +70,16 @@ run acme/gated 1
 
 run acme/gated 3
 [ "$RC" = 2 ] && ok || bad "관문 그 밖의 종료 → 2 (rc=$RC)"
+
+# 기본 브랜치 이름 변경 — 원격 HEAD 는 trunk(관문 있음)인데 로컬 origin/HEAD 는 옛 main(관문 없음)을 가리킨 채다
+mkrepo renamed
+git -C "$ROOT/renamed" checkout -q -b trunk
+mkdir -p "$ROOT/renamed/script" && git -C "$ROOT/gated" show "$MAIN:script/merge-gate" > "$ROOT/renamed/script/merge-gate"
+chmod +x "$ROOT/renamed/script/merge-gate"
+git -C "$ROOT/renamed" add -A && git -C "$ROOT/renamed" commit -q -m gate && git -C "$ROOT/renamed" push -q origin trunk
+git -C "$tmp/renamed.git" symbolic-ref HEAD refs/heads/trunk
+run acme/renamed 1
+[ "$RC" = 1 ] && ok || bad "기본 브랜치가 바뀌면 로컬 origin/HEAD 가 아니라 원격 HEAD 의 관문을 돌린다 (rc=$RC)"
 
 echo "── 판정 불가는 2 ─────────────────────────────────────────"
 run acme/missing 0

@@ -298,9 +298,11 @@ CLAUDE.md "보안 경계 경로" 절과 겹치면 같은 코멘트에 한 줄을
 **3-d. 재반영(`reland`) 대조 — 연결 이슈에 `reland` 라벨이 있을 때만(BoDAT #8624).** 재반영 PR 은 deploy-cycle 이 승격 막힘으로
 되돌린 원 PR 을 바뀐 main 위에 다시 얹는 일이고, 기능 변경이 아니다. Codex 는 이 계약을 모르므로 세션이 직접 대조한다. 원 PR 번호는
 이슈 본문 `## 원 정보` 절의 `원 PR #<M>` 이다. 파일 이름이 아니라 **패치끼리** 비교한다 — 원 PR 이 건드린 파일 안에서 동작을 바꿔도
-파일 목록은 같기 때문이다. 원 PR 의 머지 커밋 `X=$(gh pr view <M> --repo <repo> --json mergeCommit -q .mergeCommit.oid)`, 이 PR 을 한 커밋으로
-접은 `B=$(git merge-base origin/<default> HEAD); S=$(git commit-tree 'HEAD^{tree}' -p "$B" -m reland)` 를 두고
-`git range-diff "$X^..$X" "$B..$S"` 를 본다(`=` 줄이면 패치가 같다 · `!` 줄 아래 중첩 diff 의 `-`/`+` 줄이 원 PR 과 다른 곳).
+파일 목록은 같기 때문이다. 양쪽을 한 커밋씩으로 접어 비교한다 — 원 PR 의 머지 커밋 `X=$(gh pr view <M> --repo <repo> --json mergeCommit -q .mergeCommit.oid)`
+를 첫 부모 기준으로 접은 `O=$(git commit-tree "$X^{tree}" -p "$X^1" -m orig)`(스쿼시 머지면 X 와 같은 패치다. 머지 커밋이면 `X^..X` 가
+둘째 부모 쪽 커밋 여럿을 늘어놓아 같은 패치도 짝이 안 맞는다), 이 PR 을 접은
+`B=$(git merge-base origin/<default> HEAD); S=$(git commit-tree 'HEAD^{tree}' -p "$B" -m reland)` 를 두고
+`git range-diff "$X^1..$O" "$B..$S"` 를 본다(`=` 줄이면 패치가 같다 · `!` 줄 아래 중첩 diff 의 `-`/`+` 줄이 원 PR 과 다른 곳).
 둘 중 하나라도 걸리면 **codex 결과와 무관하게 BLOCKER**(④ 재디스패치 — 사유 `reland BLOCKER: <무엇>`):
 - **설명 없는 차이** — 중첩 diff 의 차이 hunk 가운데 PR 본문 `## range-diff` 절에 충돌 해결로 적히지 않은 것이 있다. 원 PR 밖 파일을 새로 건드린
   hunk 도 여기에 든다.
