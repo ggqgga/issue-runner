@@ -303,9 +303,10 @@ CLAUDE.md "보안 경계 경로" 절과 겹치면 같은 코멘트에 한 줄을
 둘째 부모 쪽 커밋 여럿을 늘어놓아 같은 패치도 짝이 안 맞는다), 이 PR 을 접은
 `B=$(git merge-base origin/<default> HEAD); S=$(git commit-tree 'HEAD^{tree}' -p "$B" -m reland)` 를 두고
 `git range-diff "$X^1..$O" "$B..$S"` 를 본다(`=` 줄이면 패치가 같다 · `!` 줄 아래 중첩 diff 의 `-`/`+` 줄이 원 PR 과 다른 곳).
-둘 중 하나라도 걸리면 **codex 결과와 무관하게 BLOCKER**(④ 재디스패치 — 사유 `reland BLOCKER: <무엇>`):
-- **설명 없는 차이** — 중첩 diff 의 차이 hunk 가운데 PR 본문 `## range-diff` 절에 충돌 해결로 적히지 않은 것이 있다. 원 PR 밖 파일을 새로 건드린
-  hunk 도 여기에 든다.
+셋 중 하나라도 걸리면 **codex 결과와 무관하게 BLOCKER**(④ 재디스패치 — 사유 `reland BLOCKER: <무엇>`):
+- **원 PR 밖 변경** — 중첩 diff 에 원 PR 이 건드리지 않은 파일의 hunk 가 있다(`git diff --name-only "$X^1" "$O"` 밖의 경로). `## range-diff` 절에
+  설명이 있어도 BLOCKER 다 — 재반영은 원 PR 의 파일 안에서만 충돌을 푼다. 그 밖이 필요하면 재반영이 아니라 새 이슈다.
+- **설명 없는 차이** — 원 PR 의 파일 안에서, 중첩 diff 의 차이 hunk 가운데 PR 본문 `## range-diff` 절에 충돌 해결로 적히지 않은 것이 있다.
 - **range-diff 절 누락·불일치** — 절이 없거나 비었다. `차이 없음` 은 range-diff 가 `=` 일 때만 맞다 — `!` 인데 `차이 없음` 이면 BLOCKER.
 결과는 `검증자 리뷰:` 코멘트 끝에 `reland 대조: 통과` 또는 `reland 대조: BLOCKER — <무엇>` 한 줄로 붙인다.
 
