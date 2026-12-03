@@ -54,7 +54,8 @@ repo=${flag_repo:-$(printf '%s' "$pr" | jq -r '.url // empty' \
 
 # 레포의 변경 레인(#661)이 docs·ops 면 배포 대기 이슈가 필요 없다 — closeout 4단계·ci-gate 와 같은 판정
 # (repo-script.sh → script/change-lane). 판정 실패·빈 출력·code 는 아래처럼 발행을 요구한다.
-# scripts/ 위치는 ci-gate-before-pr-merge.sh 와 같은 순서(ISSUE_RUNNER_SCRIPTS → 훅의 ../scripts → 설치 경로).
+# scripts/ 위치는 ci-gate-before-pr-merge.sh 의 find_script 와 같은 순서(ISSUE_RUNNER_SCRIPTS → 훅의 ../scripts → 설치 경로) —
+# 한쪽을 고치면 다른 쪽도 같이 고칠 것(두 훅이 다른 repo-script.sh 를 집지 않게).
 if [ -n "$repo" ] && [ -n "$num" ]; then
   src="$0"
   while [ -L "$src" ]; do

@@ -208,8 +208,9 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/stub/gh"
+# 레인 판정 실패(stdout 이 ops 여도 non-zero)는 code 로 읽어 발행을 요구한다(#661).
 out=$(printf '{"tool_input":{"command":"gh pr merge 5 --repo o/r --squash"}}' \
-  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
+  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" LANE_OUT=ops LANE_RC=2 PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
 ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
 case "$ctx" in
   *deploy-wait-issue.sh*"o/r 5 --sha c0ffee1234"*--title*) ok ;;
