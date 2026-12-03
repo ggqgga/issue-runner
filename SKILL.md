@@ -355,7 +355,7 @@ harvesting 과 동형). issue-runner 는 `flow:verify` PR 의 CI 도 손대지 �
       (근거: issue-runner-rationale §14).
       **`reland` 라벨 이슈면 프롬프트 맨 앞에 한 줄을 인라인하라**(BoDAT #8624 — 본문 「왜」 절과 이중 안전장치):
       **"이 이슈는 기능 변경이 아니다 — deploy-cycle 이 승격 막힘으로 되돌린 원 PR 을 바뀐 main 위에 다시 얹는 일이다.
-      본문 Plan 대로 되돌림 커밋을 revert 하고 충돌만 해결하라. 원 PR 의 동작·범위를 바꾸거나 개선하지 말고, PR 본문
+      본문 Plan 대로 원 PR 의 머지 커밋을 cherry-pick 하고 충돌만 해결하라. 원 PR 의 동작·범위를 바꾸거나 개선하지 말고, PR 본문
       `## range-diff` 절에 원 PR 과의 차이(충돌 해결 부분)를 줄별로 적어라. 어느 한쪽 동작을 바꿔야만 풀리면 고치지 말고
       `BLOCKED:` 로 멈춰라."** 디스패치 자격·정렬은 일반 이슈와 같다.
       **재개된 이슈면 프롬프트에 두 가지를 더 인라인하라.** 마커(`<!-- ladder-resume: N -->`)를 품은

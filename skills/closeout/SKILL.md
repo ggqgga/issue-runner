@@ -414,10 +414,11 @@ PR 을 머지하므로 ci-gate 훅이 `--repo` 로 그 레포를 조회해야 fa
 조건: `$SCRIPTS/closeout-ci-pass.sh <repo> <pr>` (exit 0) + 워커가 남긴 `검증자 리뷰:` 코멘트가
 BLOCKER 0 + `gh pr view <pr> --repo <repo> --json mergeable` ≠ CONFLICTING 재확인 + **머지 관문**
 `$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0(BoDAT #8623).
-- **머지 관문.** 레포 체크아웃에 `script/merge-gate` 가 있으면 그 레포 판본이 PR 본문을 판정하고, 없는 레포는 0 이다.
-  exit 1(PR 브랜치에서 이미 `건님`·`실패` 판정을 받았거나 꼬리표 형식이 어긋난 체크 안 된 줄)·exit 2(관문 조회 실패)면 머지하지 않는다:
-  PR 에 `머지 관문 막힘: <관문 stdout 줄들 또는 stderr 한 줄>`⏎`<!-- bodat:worker -->` 를 **한 번만** 남기고(같은 본문의 코멘트가
-  이미 있으면 다시 달지 않는다) `$SCRIPTS/transition.sh closeout-blocked <repo> <issue|-> <pr> --reason policy --note "<첫 막힘 줄>"`
+- **머지 관문.** 그 레포 origin 기본 브랜치에 `script/merge-gate` 가 있으면 그 판본이 PR 본문을 판정하고, 없는 레포는 0 이다
+  (낡은 로컬 체크아웃에 관문 파일이 없다고 통과하지 않는다 — 훅이 fetch 한 기본 브랜치를 임시 워크트리로 꺼내 돌린다).
+  **0 이 아니면 전부** 머지하지 않는다 — exit 1 은 레포 관문이 정한 막힘(`머지 관문 막힘: <관문 stdout 줄들>`), 그 밖(2 판정 불가 · 64 · 127 등)은
+  `머지 관문 판정 불가: <stderr 한 줄>`. 그 줄⏎`<!-- bodat:worker -->` 를 PR 에 **한 번만** 남기고(같은 본문의 코멘트가
+  이미 있으면 다시 달지 않는다) `$SCRIPTS/transition.sh closeout-blocked <repo> <issue|-> <pr> --reason policy --note '<첫 줄>'`(작은따옴표 — 막힘 줄에 `"`·`$`·백틱이 섞인다)
   → **blocked 종료**. `needs-human` 은 직접 붙이지 않는다(#244 — 기계 정지는 `hold:policy`, 사람 호출은 재심 뒤 `policy-kept`).
   풀리는 길은 그 줄의 판정이 바뀌는 것(건님 답 → 꼬리표 `통과`)이고, 라벨이 풀려 다시 집혀도 이 관문을 다시 지난다.
   근거: 12-02 PR #8507 이 `판정 건님` 1분 뒤 머지돼 12-03 정기 승격이 0건이 됐다(뒤 42건 정체).

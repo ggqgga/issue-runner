@@ -468,10 +468,11 @@ outside cwd, so the ci-gate hook has to query that repo via `--repo` or it hits 
 conditions: `$SCRIPTS/closeout-ci-pass.sh <repo> <pr>` (exit 0) + the worker's `검증자 리뷰:` comment has 0
 BLOCKERs + re-confirm `gh pr view <pr> --repo <repo> --json mergeable` ≠ CONFLICTING + the **merge gate**
 `$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0 (BoDAT #8623).
-- **Merge gate.** If the repo checkout has `script/merge-gate`, that repo's own version judges the PR body; a repo without one is 0.
-  On exit 1 (an unchecked line that already got a `건님`·`실패` verdict on the PR branch, or a malformed tag) or exit 2 (gate lookup failed), do not merge:
-  leave `머지 관문 막힘: <gate stdout lines or one stderr line>`⏎`<!-- bodat:worker -->` on the PR **once** (do not re-post if a comment with the same body
-  already exists), then `$SCRIPTS/transition.sh closeout-blocked <repo> <issue|-> <pr> --reason policy --note "<first blocked line>"`
+- **Merge gate.** If the repo's origin default branch has `script/merge-gate`, that version judges the PR body; a repo without one is 0
+  (a stale local checkout missing the gate file does not pass — the hook runs the fetched default branch in a temporary worktree).
+  **Any non-zero exit blocks the merge** — exit 1 is a block the repo's gate decided (`머지 관문 막힘: <gate stdout lines>`), anything else (2 undecidable · 64 · 127 etc.) is
+  `머지 관문 판정 불가: <one stderr line>`. Leave that line⏎`<!-- bodat:worker -->` on the PR **once** (do not re-post if a comment with the same body
+  already exists), then `$SCRIPTS/transition.sh closeout-blocked <repo> <issue|-> <pr> --reason policy --note '<first line>'` (single quotes — blocked lines contain `"`·`$`·backticks)
   → **blocked exit**. Do not attach `needs-human` directly (#244 — machine stops are `hold:policy`, a human call is `policy-kept` after re-review).
   It clears when that line's verdict changes (Gun's answer → tag `통과`); if the label clears and it is picked again, it passes through this gate again.
   Rationale: on 12-02 PR #8507 merged 1 minute after `판정 건님`, so the 12-03 scheduled promotion was 0 (42 commits stalled behind it).

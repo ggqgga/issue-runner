@@ -297,16 +297,20 @@ CLAUDE.md "보안 경계 경로" 절과 겹치면 같은 코멘트에 한 줄을
 
 **3-d. 재반영(`reland`) 대조 — 연결 이슈에 `reland` 라벨이 있을 때만(BoDAT #8624).** 재반영 PR 은 deploy-cycle 이 승격 막힘으로
 되돌린 원 PR 을 바뀐 main 위에 다시 얹는 일이고, 기능 변경이 아니다. Codex 는 이 계약을 모르므로 세션이 직접 대조한다. 원 PR 번호는
-이슈 본문 `## 원 정보` 절의 `원 PR #<M>` 이다. 둘 중 하나라도 걸리면 **codex 결과와 무관하게 BLOCKER**(④ 재디스패치 — 사유 `reland BLOCKER: <무엇>`):
-- **원 PR 밖 변경** — `git diff --name-only origin/<default>...HEAD` 의 파일 중 `gh pr view <M> --repo <repo> --json files -q '.files[].path'`
-  에 없는 파일이 있고, 그 파일이 PR 본문 `## range-diff` 절에 충돌 해결로 설명돼 있지 않다.
-- **range-diff 설명 누락** — PR 본문에 `## range-diff` 절이 없거나, 절이 비었다(차이가 없으면 `차이 없음` 한 줄이 있어야 한다).
+이슈 본문 `## 원 정보` 절의 `원 PR #<M>` 이다. 파일 이름이 아니라 **패치끼리** 비교한다 — 원 PR 이 건드린 파일 안에서 동작을 바꿔도
+파일 목록은 같기 때문이다. 원 PR 의 머지 커밋 `X=$(gh pr view <M> --repo <repo> --json mergeCommit -q .mergeCommit.oid)`, 이 PR 을 한 커밋으로
+접은 `B=$(git merge-base origin/<default> HEAD); S=$(git commit-tree 'HEAD^{tree}' -p "$B" -m reland)` 를 두고
+`git range-diff "$X^..$X" "$B..$S"` 를 본다(`=` 줄이면 패치가 같다 · `!` 줄 아래 중첩 diff 의 `-`/`+` 줄이 원 PR 과 다른 곳).
+둘 중 하나라도 걸리면 **codex 결과와 무관하게 BLOCKER**(④ 재디스패치 — 사유 `reland BLOCKER: <무엇>`):
+- **설명 없는 차이** — 중첩 diff 의 차이 hunk 가운데 PR 본문 `## range-diff` 절에 충돌 해결로 적히지 않은 것이 있다. 원 PR 밖 파일을 새로 건드린
+  hunk 도 여기에 든다.
+- **range-diff 절 누락·불일치** — 절이 없거나 비었다. `차이 없음` 은 range-diff 가 `=` 일 때만 맞다 — `!` 인데 `차이 없음` 이면 BLOCKER.
 결과는 `검증자 리뷰:` 코멘트 끝에 `reland 대조: 통과` 또는 `reland 대조: BLOCKER — <무엇>` 한 줄로 붙인다.
 
-**3-e. 머지 관문 — ✅ 를 찍기 전(BoDAT #8623).** `$SCRIPTS/merge-gate-hook.sh <repo> <pr>` 를 부른다. 레포 체크아웃에
-`script/merge-gate` 가 있으면 그 레포 판본이 PR 본문을 판정하고, 없으면 0 이다. exit 1(PR 브랜치에서 이미 `건님`·`실패` 판정을
-받았거나 꼬리표 형식이 어긋난 체크 안 된 줄이 있음)·exit 2(관문 조회 실패)면 ✅ 대신 ④ **held** 로 간다 — 사유
-`머지 관문 막힘: <stdout 첫 줄 또는 stderr 한 줄>`, `--reason policy --note "<같은 줄>"`. 그런 PR 이 closeout 으로 넘어가 머지되면
+**3-e. 머지 관문 — ✅ 를 찍기 전(BoDAT #8623).** `$SCRIPTS/merge-gate-hook.sh <repo> <pr>` 를 부른다. 그 레포 origin 기본 브랜치에
+`script/merge-gate` 가 있으면 그 판본이 PR 본문을 판정하고, 없으면 0 이다. **0 이 아니면 전부** ✅ 대신 ④ **held** 로 간다 — exit 1 은
+레포 관문이 정한 막힘(사유 `머지 관문 막힘: <stdout 첫 줄>`), 그 밖(2 판정 불가 · 64 · 127 등)은 `머지 관문 판정 불가: <stderr 한 줄>`.
+둘 다 `--reason policy`, note 는 그 줄을 작은따옴표로 넘긴다(막힘 줄에 `"`·`$`·백틱이 섞인다). 그런 PR 이 closeout 으로 넘어가 머지되면
 main 에 승격하면 안 되는 커밋이 섞여 정기 승격 전체가 그 커밋에서 선다(12-03 PR #8507 → 뒤 42건 정체).
 
 ## ④ Classify — 판정과 인계
