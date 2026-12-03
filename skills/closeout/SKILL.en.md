@@ -618,7 +618,7 @@ items step 1's verifier excluded from the merge gate — a line dropped here is 
     "자기검사가 대신함" in `## 변경 요약`; if such a line exists without a self-check, move it as `[건님] … (dev 불가: <reason>)` and write `자기검사 없음 — 결정 21` in `## 변경 요약`.
   - Repos other than BoDAT have no `[dev]`·`[기계]` — classify with no mark (normal for those repos) or with `[칸 ③-prod]` only.
 - **Carry lines verify-runner judged on the PR branch together with their tag.** If a PR test plan or linked-issue line
-  ends with a BoDAT verdict tag `{판정 통과|실패|dev미비 · <missing thing> · PR#<M> <SHA> · <시각>}` (the old `dev미비 #N` still parses) (verify-runner 2-b) — even if it
+  ends with a BoDAT verdict tag `{판정 통과|실패|dev시험조건필요 · <missing thing> · PR#<M> <SHA> · <시각>}` (the old name `dev미비` and the old `dev미비 #N` form still parse) (verify-runner 2-b) — even if it
   was `[x]` in the PR — carry it as `- [ ] [dev] <action> … {판정 …}` with the tag and evidence **unchanged to the
   letter** (never as `[x]` — promotion reads the tag, and an `[x]` line is not carried by deploy-cycle ⑤ and vanishes).
   The tag grammar SSOT is BoDAT `script/dev-verdicts`.
