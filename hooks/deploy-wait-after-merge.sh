@@ -52,6 +52,23 @@ sha=$(printf '%s' "$pr" | jq -r '.mergeCommit.oid // empty')
 repo=${flag_repo:-$(printf '%s' "$pr" | jq -r '.url // empty' \
   | sed -n -E 's#^https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.*#\1#p')}
 
+# 레포의 변경 레인(#661)이 docs·ops 면 배포 대기 이슈가 필요 없다 — closeout 4단계·ci-gate 와 같은 판정
+# (repo-script.sh → script/change-lane). 판정 실패·빈 출력·code 는 아래처럼 발행을 요구한다.
+# scripts/ 위치는 ci-gate-before-pr-merge.sh 와 같은 순서(ISSUE_RUNNER_SCRIPTS → 훅의 ../scripts → 설치 경로).
+if [ -n "$repo" ] && [ -n "$num" ]; then
+  src="$0"
+  while [ -L "$src" ]; do
+    d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
+    case "$src" in /*) ;; *) src="$d/$src" ;; esac
+  done
+  for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
+    [ -n "$cand" ] && [ -x "$cand/repo-script.sh" ] || continue
+    lane=$("$cand/repo-script.sh" "$repo" script/change-lane --pr "$num" 2>/dev/null) \
+      && { [ "$lane" = docs ] || [ "$lane" = ops ]; } && exit 0
+    break
+  done
+fi
+
 issue_cmd="~/.claude/skills/issue-runner/scripts/deploy-wait-issue.sh ${repo:-<owner/repo>} $num --sha ${sha:-<머지 SHA>} --title <한 줄 요약> --summary-file <변경요약 파일> --items-file <항목 파일|없음>"
 if [ "$state" = OPEN ]; then
   ctx "PR #$num 은 \`배포 대기: 머지 뒤 발행\` 통로인데 아직 MERGED 가 아니다(merge queue 대기 또는 머지 실패). 이 훅은 나중의 머지를 보지 못한다 — 머지가 끝나는 것을 확인(\`gh pr view $num${repo:+ --repo $repo} --json state,mergeCommit\`)한 뒤 바로 발행하라. 없으면 deploy-cycle 승격이 그 커밋에서 멈춘다:

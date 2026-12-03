@@ -163,7 +163,7 @@ bash scripts/tests/merge-gate-hook.test.sh
 echo "[test] make-worktree.sh --sync 격자 — 원격 head 강제 동기화·더티 거부·untracked 무해·원격 부재 (#445)"
 bash scripts/tests/make-worktree.test.sh
 
-echo "[test] ci-gate 훅 — 대상 파싱 fail-closed·--repo 캐시 판정·rollup SUCCESS-only allowlist·코드 (no-issue) 거부·머지 뒤 발행 요구 (#47 · #60 · #637)"
+echo "[test] ci-gate 훅 — 대상 파싱 fail-closed·--repo 캐시 판정·rollup SUCCESS-only allowlist·코드 (no-issue) 거부·머지 뒤 발행 요구·change-lane docs·ops 면제 (#47 · #60 · #637 · #661)"
 bash scripts/tests/ci-gate.test.sh
 
 echo "[test] cleanup-worktree.sh worktree 처분 — clean+--merged 제거·더티/미push 보류(warn JSON)·멱등 (#62)"
