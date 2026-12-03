@@ -59,6 +59,20 @@ if [ -z "$pr_num" ]; then
   exit 2
 fi
 
+# scripts/ 위치 — local-ci.sh 와 같은 규칙: ISSUE_RUNNER_SCRIPTS 환경변수 → 이 훅 파일
+# (심링크면 따라간 실제 위치)의 ../scripts → 설치 경로(README 설치 계약).
+src="$0"
+while [ -L "$src" ]; do
+  d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
+  case "$src" in /*) ;; *) src="$d/$src" ;; esac
+done
+find_script() {  # <name> → 실행 가능한 경로 또는 빈 문자열
+  local cand
+  for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
+    [ -n "$cand" ] && [ -x "$cand/$1" ] && { printf '%s' "$cand/$1"; return; }
+  done
+}
+
 # ── 문서 전용 PR 면제 (docs-only) ────────────────────────────────────
 # 변경 파일이 전부 문서(Plans/·Docs/·*.md)면 CI 게이트를 건너뛴다 — 코드 변경 0 이라
 # 테스트 영향이 없다(문서는 복잡한 CI 절차 없이 머지·배포). 조회 실패는 바로 아래에서
@@ -82,6 +96,8 @@ files=$(printf '%s' "$pr_json" | jq -r '.files[].path // empty' 2>/dev/null)
 # 돌아 나중의 머지를 못 보므로 `--auto` 와는 같이 쓸 수 없다(merge queue 로 OPEN 이 남는 경우는
 # 그 훅이 "머지가 끝나면 발행하라" 로 남긴다).
 # 라벨 조회는 코드 파일이 있을 때만 한다 — 문서만 바꾼 PR 은 라벨 API 상태와 무관하게 지금처럼 통과.
+# 레포의 변경 레인(`script/change-lane --pr`, #661)이 정확히 docs·ops 면 코드 파일이 있어도 거부하지 않는다 —
+# 장치 레인(BoDAT ops)은 배포 대기 이슈가 필요 없다(closeout 4단계와 같은 판정). 레인 판정 실패·빈 출력·code 는 거부.
 # 판정 불가(파일 목록 없음·라벨 조회 비-404 실패·레포 미상)는 전부 거부 — fail-closed.
 body=$(printf '%s' "$pr_json" | jq -r '.body // empty' 2>/dev/null | tr -d '\r')
 if printf '%s\n' "$body" | grep -qF '(no-issue)'; then
@@ -92,6 +108,12 @@ if printf '%s\n' "$body" | grep -qF '(no-issue)'; then
     printf 'PR #%s 머지 거부 — %s\n코드 변경은 배포 대기 이슈가 필요하다 — 구현 이슈를 만들어 본문의 `(no-issue)` 를 `Closes #N` 으로 바꾸거나, 머지 직후 `deploy-wait-issue.sh` 로 발행할 것.\n후자는 본문에 전용 줄 `배포 대기: 머지 뒤 발행` 을 넣고(`--auto` 없이) 머지한 뒤 바로:\n  ~/.claude/skills/issue-runner/scripts/deploy-wait-issue.sh %s %s --sha <머지 SHA> --title <한 줄 요약> --summary-file <변경요약 파일> --items-file <항목 파일|없음>\n' \
       "$pr_num" "$1" "${pr_repo:-<owner/repo>}" "$pr_num" >&2
     exit 2
+  }
+  # 레포가 정한 변경 레인(#661) — closeout 4단계와 같은 판정(repo-script.sh → script/change-lane). docs·ops 면
+  # 배포 대기 이슈가 필요 없다. stdout 만 내고, 스크립트 부재·판정 실패는 non-zero(호출부가 code 로 읽어 거부).
+  change_lane() {
+    local rs; rs=$(find_script repo-script.sh)
+    [ -n "$rs" ] && "$rs" "$pr_repo" script/change-lane --pr "$pr_num" 2>/dev/null
   }
   escape=0
   printf '%s\n' "$body" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qxF '배포 대기: 머지 뒤 발행' && escape=1
@@ -105,6 +127,8 @@ if printf '%s\n' "$body" | grep -qF '(no-issue)'; then
       :  # deploy-wait 라벨 없는 레포 — deploy-cycle 이 안 보므로 이 규칙 밖
     elif [ "$lbl_rc" != 0 ]; then
       deny_noissue "본문에 (no-issue) 가 있는데 $pr_repo 의 deploy-wait 라벨 조회가 실패해 판정 불가($(printf '%s' "$lbl_err" | tail -1))."
+    elif lane=$(change_lane) && { [ "$lane" = docs ] || [ "$lane" = ops ]; }; then
+      printf 'PR #%s (no-issue) — 코드 파일이 있지만 레포의 변경 레인이 %s(script/change-lane) — 배포 대기 이슈 불필요.\n' "$pr_num" "$lane" >&2
     elif [ "$escape" = 0 ]; then
       deny_noissue "본문에 (no-issue) 가 있는데 코드 변경이 있다($nonweb)."
     elif printf '%s' "$cmd" | grep -qE '(^|[[:space:]])--auto([[:space:]=]|$)'; then
@@ -120,20 +144,6 @@ if [ -n "$files" ]; then
     exit 0
   fi
 fi
-
-# scripts/ 위치 — local-ci.sh 와 같은 규칙: ISSUE_RUNNER_SCRIPTS 환경변수 → 이 훅 파일
-# (심링크면 따라간 실제 위치)의 ../scripts → 설치 경로(README 설치 계약).
-src="$0"
-while [ -L "$src" ]; do
-  d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
-  case "$src" in /*) ;; *) src="$d/$src" ;; esac
-done
-find_script() {  # <name> → 실행 가능한 경로 또는 빈 문자열
-  local cand
-  for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
-    [ -n "$cand" ] && [ -x "$cand/$1" ] && { printf '%s' "$cand/$1"; return; }
-  done
-}
 
 # ROOT — flag_repo 있으면 그 레포의 로컬 체크아웃(repo-dir.sh), 없으면 cwd(기존).
 if [ -n "$flag_repo" ]; then

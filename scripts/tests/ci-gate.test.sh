@@ -150,10 +150,21 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/stub/gh"
-noissue_gate() {  # noissue_gate <PR JSON> [추가 머지 플래그]
+# 변경 레인(#661)은 repo-script.sh 가 레포의 script/change-lane 을 빌려 낸다 — 스텁이 LANE_OUT/LANE_RC 를
+# 돌려주고 인자를 남긴다. 게이트는 scripts/ 를 파일마다 찾으므로 나머지 스크립트는 훅의 ../scripts 로 떨어진다.
+mkdir -p "$tmp/lane"
+cat > "$tmp/lane/repo-script.sh" <<'STUB'
+#!/bin/sh
+echo "$*" > "$LANE_LOG"
+[ -n "${LANE_OUT:-}" ] && echo "$LANE_OUT"
+exit "${LANE_RC:-2}"
+STUB
+chmod +x "$tmp/lane/repo-script.sh"
+export LANE_LOG="$tmp/lane.log"
+noissue_gate() {  # noissue_gate <PR JSON> [추가 머지 플래그] — 레인은 env LANE_OUT/LANE_RC(기본: 판정 실패)
   RC=0
   printf '{"tool_input":{"command":"gh pr merge 5 --repo o/r --squash%s"}}' "${2:-}" \
-    | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$DIR" PR_JSON="$1" \
+    | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" PR_JSON="$1" \
         ISSUE_RUNNER_PROJECTS_ROOT="$tmp/proj" PATH="$tmp/stub:$PATH" \
         bash "$GATE") >/dev/null 2>"$tmp/err" || RC=$?
   ERR=$(cat "$tmp/err")
@@ -177,6 +188,15 @@ noissue_gate "{\"body\":\"(no-issue)\\n배포 대기: 머지 뒤 발행\",\"file
 noissue_gate "{\"body\":\"(no-issue)\",\"files\":[],$URL}"
 [ "$RC" = 2 ] && ok || bad "⑷ 파일 목록 비어 판정 불가 → exit $RC (기대 2 — fail-closed)"
 
+# 레포의 변경 레인이 ops(장치 레인)면 배포 대기 이슈가 필요 없다 — (no-issue) 코드 PR 도 통과(#661).
+rm -f "$LANE_LOG"
+LANE_OUT=ops LANE_RC=0 noissue_gate "{\"body\":\"(no-issue)\",\"files\":[{\"path\":\"script/x.rb\"}],$URL}"
+[ "$RC" = 0 ] && [ "$(cat "$LANE_LOG")" = "o/r script/change-lane --pr 5" ] && ok \
+  || bad "⑷ 코드+(no-issue)+레인 ops → exit $RC (기대 0 — 장치 레인은 배포 대기 불필요) args=[$(cat "$LANE_LOG")] err=[$ERR]"
+# 레인 판정 실패(stdout 이 있어도 non-zero)는 code 로 읽는다 — 거부(fail-closed).
+LANE_OUT=ops LANE_RC=2 noissue_gate "{\"body\":\"(no-issue)\",\"files\":[{\"path\":\"script/x.rb\"}],$URL}"
+[ "$RC" = 2 ] && ok || bad "⑷ 코드+(no-issue)+레인 판정 실패 → exit $RC (기대 2 — fail-closed)"
+
 echo "── ⑸ 머지 뒤 훅 — '배포 대기: 머지 뒤 발행' PR 에 마커가 없으면 발행 명령을 요구 (#637) ──"
 
 POST="$(cd "$DIR/.." && pwd)/hooks/deploy-wait-after-merge.sh"
@@ -188,13 +208,21 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/stub/gh"
+# 레인 판정 실패(stdout 이 ops 여도 non-zero)는 code 로 읽어 발행을 요구한다(#661).
 out=$(printf '{"tool_input":{"command":"gh pr merge 5 --repo o/r --squash"}}' \
-  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$DIR" PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
+  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" LANE_OUT=ops LANE_RC=2 PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
 ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
 case "$ctx" in
   *deploy-wait-issue.sh*"o/r 5 --sha c0ffee1234"*--title*) ok ;;
   *) bad "⑸ 마커 없는 머지 뒤 발행 요구 없음(또는 필수 --title 누락) out=[$out] err=[$(cat "$tmp/err")]" ;;
 esac
+
+# 레인 ops 면 발행을 요구하지 않는다(#661) — 판정 실패는 위(기본 스텁 = 판정 실패)처럼 그대로 요구한다.
+rm -f "$LANE_LOG"
+out=$(printf '{"tool_input":{"command":"gh pr merge 5 --repo o/r --squash"}}' \
+  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" LANE_OUT=ops LANE_RC=0 PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
+[ -z "$out" ] && [ "$(cat "$LANE_LOG")" = "o/r script/change-lane --pr 5" ] && ok \
+  || bad "⑸ 레인 ops 인데 발행 요구가 나왔다 out=[$out] args=[$(cat "$LANE_LOG" 2>/dev/null)]"
 
 # merge queue 는 `--auto` 없이도 PR 을 OPEN 으로 남긴다 — 그 뒤 머지를 볼 PostToolUse 가 없으니
 # 지금 말하지 않으면 발행 요구가 영영 사라진다.
@@ -206,7 +234,7 @@ case "$*" in
 esac
 STUB
 out=$(printf '{"tool_input":{"command":"gh pr merge 5 --repo o/r --squash"}}' \
-  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$DIR" PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
+  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$tmp/lane" PATH="$tmp/stub:$PATH" bash "$POST") 2>"$tmp/err")
 ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
 case "$ctx" in
   *deploy-wait-issue.sh*"o/r 5"*) ok ;;
