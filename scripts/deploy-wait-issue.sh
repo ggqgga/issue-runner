@@ -55,14 +55,18 @@
 # ⑷ 발행 직후 라벨 readback + 보강(`deploy-wait` 이 실제로 붙었는지 다시 읽는다 —
 #    `--hardware` 로 needs:hardware 를 붙였다면 그것도 같이. 못 붙었으면 exit 3).
 # ⑸ 부모 PR 에 `배포 대기: #<번호>` 마커 코멘트.
+# ⑹ BoDAT 만 첫 단계 라벨(`dev 검증 대기` — 열린 `[dev]` 줄이 있을 때 · 그 밖 `승격 대기`)을 발행 뒤 붙인다(BoDAT
+#    `Plans/m2-automation-redesign.md` 결정 5 — 단계를 옮기는 쪽은 BoDAT `script/stage-label`). `--parent-issue` 의
+#    에픽(`spinoff-inherit.sh` 의 epic=)이 있으면 본문 첫 줄 `Epic #N` + 그 에픽의 sub-issue 로 잇는다(결정 8).
 #
 # ── 출력·종료코드 ─────────────────────────────────────────────────────────────
 #   stdout : 새 이슈 번호 한 줄
 #   exit 0 : 정상 · 1 : **이슈 미생성**(발행 실패·인자 해석 실패, 무출력)
 #   exit 2 : **이슈는 생성됨**(번호는 stdout) — deploy-wait 라벨 부착·PR 마커가 어긋났다. 호출자는
 #            `BLOCKED: 배포 대기 이슈 deploy-wait 라벨 부착 실패 — #<번호>` 로 보고한다(3단 복구).
-#   exit 3 : **이슈는 생성됨**(번호는 stdout) · deploy-wait·마커는 정상 — `--hardware` 인데
-#            needs:hardware 존재 판정이 실패했거나(비-404) 부착되지 않았다(#570). 호출자는
+#   exit 3 : **이슈는 생성됨**(번호는 stdout) · deploy-wait·마커는 정상 — 부가 표시가 빠졌다: `--hardware` 인데
+#            needs:hardware 존재 판정이 실패했거나(비-404) 부착되지 않았다(#570), 또는 단계 라벨·에픽
+#            sub-issue 연결이 실패했다(⑹ — stderr 가 어느 것인지 짚는다, 손으로 붙이거나 잇는다). needs:hardware 면 호출자는
 #            `BLOCKED: 배포 대기 이슈 needs:hardware 누락 — #<번호>` 로 보고하고 사람이
 #            `gh issue edit <번호> --repo <repo> --add-label needs:hardware` 로 붙인다. 둘 다면 2 가 이긴다.
 #   exit 64: usage · 65: 항목 형태 위반(발행 전 — 고쳐서 **다시 부르면 된다**, 잃은 것 없음)
@@ -70,8 +74,8 @@
 #            `[칸 …]` `[건님]`)도 필수 — 없으면 같은 65(결정 18). `[기계]` `[칸 …]` `[건님]`
 #            줄은 `(dev 불가: <이유>)` 도 필수(`[dev]` 줄만 면제) — 없으면 같은 65.
 #            담당자 표식 `[상원]`·`[지혜]` 는 배포 대기에 쓰지 않는다 — 있으면 같은 65(#643, 2026-11-26
-#            건님 결정). 운영 화면 줄은 `- [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (dev 불가: 운영 화면 —
-#            담당자 확인)` 으로 쓰고, BoDAT deploy-cycle ⑤ 가 `테스트` 이슈로 옮길 때 담당자 표식으로 바꾼다.
+#            건님 결정). 운영 화면 줄은 `- [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (dev 불가: 운영 화면)`
+#            으로 쓴다 — 배포 뒤 기계가 화면을 읽어 닫는다(BoDAT 결정 10, 사람 몫이 아니다).
 #
 # macOS bash 3.2 대상(연관배열·mapfile·${var^^} 금지).
 set -uo pipefail
@@ -170,9 +174,9 @@ if [ "$only_none" = 0 ]; then
     if [ -n "$person" ]; then
       echo "deploy-wait-issue: 담당자 표식 — 배포 대기에는 담당자 표식([상원]·[지혜]) 금지다(#643)." >&2
       echo "  첫 위반 줄: $person" >&2
-      echo "  운영 화면 줄은 [기계] 로 쓰고 이유를 (dev 불가: 운영 화면 — 담당자 확인) 으로 달아 **다시 부르라** —" >&2
-      echo "  예: - [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (dev 불가: 운영 화면 — 담당자 확인)" >&2
-      echo "  담당자 표식은 deploy-cycle ⑤ 가 테스트 이슈로 옮길 때 붙인다. 항목을 빼지 마라." >&2
+      echo "  운영 화면 줄은 [기계] 로 쓰고 이유를 (dev 불가: 운영 화면) 으로 달아 **다시 부르라** —" >&2
+      echo "  예: - [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (왜: … 면 문제) (dev 불가: 운영 화면)" >&2
+      echo "  운영 화면 줄은 배포 뒤 기계가 화면을 읽어 닫는다(BoDAT 결정 10). 항목을 빼지 마라." >&2
       exit 65
     fi
     unmarked=$(grep -E '^[[:space:]]*- \[( |x|X)\] ' "$items" \
@@ -216,16 +220,23 @@ if [ "$open" = 0 ]; then
   printf '없음\n' > "$items"
 fi
 
-# ⑵ 라벨 — P 상속(명시 > 부모 상속 > 없음)
-if [ -z "$priority" ] && [ -n "$parent" ]; then
+# ⑵ 라벨 — P 상속(명시 > 부모 상속 > 없음) · 에픽 상속(부모의 에픽 — 본문 첫 줄 `Epic #N` + sub-issue, BoDAT 결정 8)
+epic=
+if [ -n "$parent" ]; then
   case "$parent" in
-    ''|*[!0-9]*) echo "deploy-wait-issue: --parent-issue 가 숫자가 아니다: $parent — P 상속 생략" >&2 ;;
+    ''|*[!0-9]*) echo "deploy-wait-issue: --parent-issue 가 숫자가 아니다: $parent — P·에픽 상속 생략" >&2 ;;
     *)
-      inh=$("$here/spinoff-inherit.sh" "$repo" "$parent" 2>/dev/null) && eval "$inh" \
-        || echo "deploy-wait-issue: P 상속 실패(부모 #$parent) — P 라벨 없이 발행한다" >&2 ;;
+      given_priority=$priority
+      if inh=$("$here/spinoff-inherit.sh" "$repo" "$parent" 2>/dev/null) && eval "$inh"; then
+        [ -n "$given_priority" ] && priority=$given_priority
+      else
+        priority=$given_priority; epic=
+        echo "deploy-wait-issue: 상속 실패(부모 #$parent) — P 라벨·에픽 연결 없이 발행한다" >&2
+      fi ;;
   esac
 fi
 case "${priority:-}" in P0|P1) ;; *) priority= ;; esac
+case "${epic:-}" in ''|*[!0-9]*) epic= ;; esac
 
 labels=(--label deploy-wait)
 [ "$lane" = full-cycle ] && { labels[${#labels[@]}]=--label; labels[${#labels[@]}]=full-cycle; }
@@ -247,6 +258,15 @@ if [ "$hardware" = 1 ]; then
     hw_missing=1
   fi
 fi
+
+# 첫 단계 라벨 — BoDAT 만(그 레포의 `lib/stage_labels.rb` 가 SSOT, 결정 5). 열린 `[dev]` 줄이 있으면 `dev 검증 대기`,
+# 없으면 `승격 대기`. create 에 섞지 않고 발행 뒤 따로 붙인다 — 없는 라벨 하나가 create 를 실패시켜 3단 사다리로
+# `deploy-wait` 까지 잃게 하지 않는다(needs:hardware 와 같은 이유). 다른 레포는 단계 라벨이 없다.
+stage=
+if [ "$(printf '%s' "${repo##*/}" | tr '[:upper:]' '[:lower:]')" = bodat ]; then
+  if grep -qE '^[[:space:]]*- \[ \] (\[[^]]*\] *)*\[dev\]' "$items"; then stage='dev 검증 대기'; else stage='승격 대기'; fi
+fi
+extra_missing=0 # 단계 라벨·에픽 sub-issue 연결 실패 → exit 3
 
 # `<VERIFY_URL_NOTE>` 값(BoDAT Tailscale 안내 산문, 2줄) — 파일로 넘겨야 awk -v 가
 # 개행을 그대로 받는다(-v 인자에 리터럴 개행을 직접 넣으면 "newline in string" 파싱 실패).
@@ -289,6 +309,9 @@ awk -v pr="$pr" -v sha="$sha" -v url="$verify_url" -v notef="$verify_note_file" 
     print line
   }
 ' "$template" > "$body"
+if [ -n "$epic" ]; then
+  { printf 'Epic #%s\n\n' "$epic"; cat "$body"; } > "$tmp/body-epic.md" && mv "$tmp/body-epic.md" "$body"
+fi
 
 title="배포 대기: PR #$pr — $title_sum"
 [ "$promo_only" = 1 ] && title="$title (승격만)"
@@ -341,9 +364,22 @@ if [ "$labels_ok" = 1 ]; then
     printf '%s\n' "$got" | grep -qx 'needs:hardware' \
       || { echo "deploy-wait-issue: needs:hardware 라벨 부착 실패 — #$num (손으로 붙일 것)" >&2; hw_missing=1; }
   fi
+  if [ -n "$stage" ]; then
+    gh issue edit "$num" --repo "$repo" --add-label "$stage" >/dev/null 2>&1 \
+      || { echo "deploy-wait-issue: 단계 라벨 '$stage' 부착 실패 — #$num (손으로 붙일 것)" >&2; extra_missing=1; }
+  fi
 else
   echo "deploy-wait-issue: 라벨 없이 발행됨(재시도 소진) — #$num" >&2
   rc=2
+fi
+
+# 에픽 sub-issue 연결 — 본문 첫 줄 `Epic #N` 은 루프가 읽는 규약, sub-issue 는 에픽 화면의 진행 표시다(BoDAT 결정 8)
+if [ -n "$epic" ]; then
+  iid=$(gh api "repos/$repo/issues/$num" --jq .id 2>/dev/null)
+  case "$iid" in
+    ''|*[!0-9]*) false ;;
+    *) gh api -X POST "repos/$repo/issues/$epic/sub_issues" -F "sub_issue_id=$iid" >/dev/null 2>&1 ;;
+  esac || { echo "deploy-wait-issue: 에픽 #$epic sub-issue 연결 실패 — #$num (손으로 이을 것)" >&2; extra_missing=1; }
 fi
 
 # ⑸ PR 마커 — 폴백 건에서도 반드시 남긴다(티켓은 있는데 아무도 모르는 상태 방지)
@@ -354,7 +390,7 @@ gh pr comment "$pr" --repo "$repo" --body "배포 대기: #$num" >/dev/null 2>&1
 
 # needs:hardware 만 빠진 건은 exit 3 — deploy-wait·마커 실패(2)와 복구 절차가 달라 섞지 않는다(#570).
 # 둘 다면 2 가 이긴다(3단 복구가 더 무겁고, 그 안에서 라벨을 다시 읽는다).
-[ "$rc" = 0 ] && [ "$hw_missing" = 1 ] && rc=3
+[ "$rc" = 0 ] && { [ "$hw_missing" = 1 ] || [ "$extra_missing" = 1 ]; } && rc=3
 
 printf '%s\n' "$num"
 exit "$rc"
