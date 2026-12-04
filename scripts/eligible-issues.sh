@@ -188,7 +188,7 @@ BLOCKER_Q='.state + "\t" + ([.labels[].name] | join(","))'
 # `CONFLICT_RESUME_LIMIT` 회 되돌리는 기계 정지라 `보류`(루프가 푼다), `needs-human` 이 겹쳐
 # 있거나 사람이 `full-cycle` 로 인수했으면 `needs-human`(사람이 푼다). 옛 정의(#244 — "충돌은
 # 그 자체가 사람 몫") 는 #344/#345 로 사유가 갈리기 전의 것이다. `loop-status.sh` 의 needs-human
-# 버킷(`needs-human` ∪ (`hold:conflict` ∧ `full-cycle`))과 같은 집합이어야 한다 — 갈리면 같은
+# 버킷(`needs-human` ∪ `배포 실패` ∪ (`hold:conflict` ∧ `full-cycle`))과 같은 집합이어야 한다 — 갈리면 같은
 # 라벨을 두 스크립트가 다르게 읽고, 막힌 하위가 아래 `blocked_human` 카운트에서 빠지거나
 # (거꾸로) 루프가 곧 풀 건이 사람 게이트 경보로 울린다. 그래서 `full-cycle` 판별을 **일반
 # `hold:*` 보다 앞**에 둔다 — `case` 는 첫 일치가 이기므로 순서가 판정의 전부다.
@@ -202,6 +202,9 @@ BLOCKER_Q='.state + "\t" + ([.labels[].name] | join(","))'
 blocker_state_of() {  # blocker_state_of <콤마로 이은 라벨 목록>
   case ",$1," in
     *",needs-human,"*)   printf 'needs-human' ;;
+    # `배포 실패`(#669) — BoDAT 가 승격·배포 실패에 `needs-human` 대신 붙인다. loop-status 의
+    # needs-human 버킷과 같은 집합이라 `deploy-wait` 갈래보다 앞이다.
+    *",배포 실패,"*)      printf 'needs-human' ;;
     # 사람이 `full-cycle` 로 인수한 충돌만 사람 몫이다(#345). 단독 `hold:conflict` 는 창 뒤 재개
     # 스윕이 1회 되돌리는 **기계 정지**라 아래 일반 `hold:*` 갈래(보류)로 떨어진다 —
     # `loop-status.sh` 의 needs-human 버킷 정의와 같은 집합이어야 한다.

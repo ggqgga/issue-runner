@@ -407,10 +407,12 @@ add_issue "$fx" 51 '["agent-ready"]' 'deploy-wait 블로커' 'Blocked by #930'
 add_issue "$fx" 52 '["agent-ready"]' 'deploy-wait+hold 블로커' 'Blocked by #931'
 add_issue "$fx" 53 '["agent-ready"]' '테스트 블로커' 'Blocked by #932'
 add_issue "$fx" 54 '["agent-ready"]' 'issue-runner 블로커' 'Blocked by #933'
+add_issue "$fx" 55 '["agent-ready"]' '배포 실패 블로커' 'Blocked by #934'
 add_blocker "$fx" 930 OPEN '["deploy-wait"]'
 add_blocker "$fx" 931 OPEN '["deploy-wait","hold:ladder","agent:claimed"]'
 add_blocker "$fx" 932 OPEN '["테스트"]'
 add_blocker "$fx" 933 OPEN '["agent-ready","agent:claimed"]'
+add_blocker "$fx" 934 OPEN '["deploy-wait","배포 실패"]'
 run_sut "$fx"
 ck "②-d exit 0" "$RC" "0"
 has_line "②-d deploy-wait → 배포대기(loop-status 와 같은 이름)" "$ERR" \
@@ -418,8 +420,10 @@ has_line "②-d deploy-wait → 배포대기(loop-status 와 같은 이름)" "$E
 has_line "②-d deploy-wait + hold:* + 단계 라벨 → 배포대기(보류·단계보다 앞)" "$ERR" \
   "blocked: owner/repo#52 ← #931(배포대기)"
 has_line "②-d 테스트 → 테스트" "$ERR" "blocked: owner/repo#53 ← #932(테스트)"
+# (#669) `배포 실패` 는 loop-status 의 needs-human 버킷 — deploy-wait 와 겹쳐도 needs-human.
+has_line "②-d 배포 실패 → needs-human(배포대기보다 앞)" "$ERR" "blocked: owner/repo#55 ← #934(needs-human)"
 has_line "②-d 요약 — 배포대기·테스트는 사람 게이트 카운트에 든다(issue-runner 는 안 든다)" "$ERR" \
-  "blocked-summary: 막힘 4건 (사람 게이트 블로커 3건)"
+  "blocked-summary: 막힘 5건 (사람 게이트 블로커 4건)"
 
 # ── ②-e (#577) `verify:반송` 은 **자격을 막지 않는다** — 게이트 무변경 회귀 ─────────
 # 반송 이슈에 이슈 축 표식을 새로 붙이므로, 그 라벨이 게이트의 제외 목록으로 새면 반송된
