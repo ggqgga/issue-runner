@@ -497,6 +497,20 @@ cat > "$tmp/fx/ggqgga_Stale.comments.20.json" <<'FX'
 {"comments":[{"body":"사람 확인(conflict): 옛 홀드의 질문\n<!-- hold-note: conflict --><!-- bodat:worker -->"}]}
 FX
 
+# ── 픽스처: ggqgga/DeployFail (#669) — `배포 실패` 는 사람대기 칸 ─────────────
+# BoDAT 는 승격·배포 실패 표식을 `needs-human` 에서 `배포 실패` 라벨로 바꿨다(BoDAT #8763).
+#   #51  deploy-wait + 배포 실패  → needs-human `#51(대기, 배포 실패)`
+#   #50  deploy-wait 만           → 배포대기(그대로)
+sed "s/@NOW@/$NOW/g" > "$tmp/fx/ggqgga_DeployFail.issues.json" <<'FX'
+[
+ {"number":51,"title":"배포 대기: 실패한 범위","createdAt":"@NOW@","labels":[{"name":"deploy-wait"},{"name":"배포 실패"}]},
+ {"number":50,"title":"배포 대기: 정상 범위","createdAt":"@NOW@","labels":[{"name":"deploy-wait"}]}
+]
+FX
+echo '[]' > "$tmp/fx/ggqgga_DeployFail.pr_open.json"
+echo '[]' > "$tmp/fx/ggqgga_DeployFail.pr_closed.json"
+echo '[]' > "$tmp/fx/ggqgga_DeployFail.issues_closed.json"
+
 # ── 픽스처: ggqgga/Holds (holds) — 보류 칸 가르기 (#244) ────────────────────
 # 기계 정지에서 `needs-human` 이 떨어진 뒤, `hold:*` 만 붙은 이슈가 `대기`(= 집을 수 있는
 # 이슈)로 새면 needs-human 칸이 "손댈 게 없는 것" 으로 찼던 오류의 **반대 방향**이 된다.
@@ -1558,6 +1572,13 @@ ck "stale marker: --json note_missing 도 사유를 가린다" \
      | jq -c '[.repos[0].buckets.human_wait[] | {n:.number, h:.holds, m:.note_missing}]')" \
   '[{"n":24,"h":["conflict"],"m":true},{"n":23,"h":["conflict"],"m":false},{"n":22,"h":["policy"],"m":false},{"n":21,"h":["conflict","policy"],"m":false},{"n":20,"h":["policy"],"m":true}]'
 ck "stale marker: warn 0(사유 있는 홀드뿐)" "$(grep -c '질문 유무 미확인' "$tmp/out")" 0
+
+# ⑫-e (#669) `배포 실패` 라벨 배포 대기 이슈는 needs-human 칸 — 사유로 라벨 이름을 병기하고
+# 실패 없는 배포 대기 이슈는 배포대기 칸에 그대로 남는다.
+run --repo ggqgga/DeployFail --since 24h
+ck "deploy fail: exit 0" "$RC" 0
+has_line "배포 실패 → needs-human(사유 = 배포 실패)" "$tmp/out" "  needs-human    1  #51(대기, 배포 실패)"
+has_line "배포 실패 없는 배포 대기는 배포대기 그대로" "$tmp/out" "  배포대기       1  #50"
 
 # ── ⑭ (#248) 대기/막힘 — 블로커가 열려 있으면 `대기` 가 아니라 `막힘` ────────
 run --repo ggqgga/Blockers --since 24h
