@@ -611,11 +611,16 @@ items step 1's verifier excluded from the merge gate — a line dropped here is 
   - **`[칸 ③-prod]`** — a real-device line that must be stepped on the deployed code with the production TEST worker
     (profile #18) — only what a dev worker cannot reproduce. The old mark `[칸 ③]` keeps being read with the same
     meaning (`smoke-tally.sh` · `deploy-wait-issue.sh` · BoDAT deploy-cycle ⑤) — do not write it anew.
+  - **BoDAT `[건님]` covers three cases only** (BoDAT `Plans/m2-automation-redesign.md` decision 10, #8767) — (1) work that needs a
+    human's hands or equipment (on-site install, UAC, staff PC) (2) prod operations the machine has no rights for (prod mini secrets,
+    sudo reload) (3) decisions only a human can make (target of a prod operation, accepting downtime). A line that looks at a prod
+    screen is `[기계]`. An operation that changes prod data is not a post-deploy line — split it into a `[dev]` line stepped on dev.
+    **End every line with a `(왜: … 면 문제)` failure condition** — the post-deploy verdict uses that condition, not the line wording.
   - **BoDAT requires a mark on every line** (decision 18) — `[건님]` for a human operation, `[dev]` when
     unsure. A line with no mark is rejected by `deploy-wait-issue.sh` (exit 65). **The owner marks `[상원]`·`[지혜]` are not used in
     deploy-wait issues** (#643, 건님 decision 2026-11-26 — the same exit 65) — write a post-deploy prod screen check as
-    `- [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (dev 불가: 운영 화면 — 담당자 확인)`; BoDAT deploy-cycle ⑤ switches it to the owner mark
-    when it carries the line into the `테스트` issue. It must show how it is stepped — if it
+    `- [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (dev 불가: 운영 화면)` with a `(왜: … 면 문제)` failure criterion on the line — after deploy a machine reads the prod screen and closes it
+    (BoDAT `Plans/m2-automation-redesign.md` decision 10, ggqgga/BodaT#8767 — not handed to a human owner). It must show how it is stepped — if it
     needs a means outside the browser, write that means on the line so `e2e-test` can step it straight away.
   - **Post-deploy marks `[기계]`·`[칸 …]`·`[건님]` require `(dev 불가: <reason>)` inside the line** (decision 18, 2026-11-14) — state the
     concrete reason it cannot be stepped on dev (e.g. `(dev 불가: 운영 DB 줄 수)`). Only `[dev]` lines are exempt
@@ -657,6 +662,9 @@ exit) issues — when the judgment fails, issue (fail-closed: a code commit with
     [--parent-issue <parent issue#>] [--hardware]
   ```
 
+  Always pass the issue the PR closes as `--parent-issue` — its `Epic #N` becomes the deploy-wait issue's first line and an epic
+  sub-issue link (BoDAT decision 8, #8767). Omit it only when the PR closes no issue.
+
   **The title regex (`배포 대기: PR #<M>`) · the section names (`## 검증 URL`·`## 라이브/하드웨어 검증 항목`) ·
   `없음` · `(승격만)` are the parsing contract deploy-cycle and hotfix read**, and their SSOT is that
   script's header comment (not this prose — to change a literal, fix its consumers first). What it does: it
@@ -669,10 +677,10 @@ exit) issues — when the judgment fails, issue (fail-closed: a code commit with
   `--verify-url` when `<VERIFY_URL>` is unknown.
   - **exit 0** → the marker landed too, so **end as approval-required**.
   - **exit 65 (shape violation before issuance — the issue does not exist yet)** — it means `<LIVE_CHECKS>` is
-    prose, or (BoDAT) a line has no owner mark, or a `[기계]`·`[칸 …]`·`[건님]` line lacks `(dev 불가: <reason>)`, or a line carries `[상원]`·`[지혜]` (rewrite it as `[기계]` + `(dev 불가: 운영 화면 — 담당자 확인)`) (stderr names the first one). Move background and rationale into `## 변경 요약`, leave only `없음` or `- [ ]` in the items slot,
+    prose, or (BoDAT) a line has no owner mark, or a `[기계]`·`[칸 …]`·`[건님]` line lacks `(dev 불가: <reason>)`, or a line carries `[상원]`·`[지혜]` (rewrite it as `[기계]` + `(dev 불가: 운영 화면)`) (stderr names the first one). Move background and rationale into `## 변경 요약`, leave only `없음` or `- [ ]` in the items slot,
     and **call it again**. **Do not end step 4 on exit 65** — if it is still 65 after one more call: for a **mark violation (BoDAT)** prefix the unmarked lines with `[dev]` and
     call again (for a **reason violation**, either add a concrete `(dev 불가: <reason>)` or switch the line to `[dev]` (default) and call again — never drop the item)
-    (for an **owner-mark violation**, replace that line's `[상원]`·`[지혜]` with `[기계]` and add `(dev 불가: 운영 화면 — 담당자 확인)`, then call again —
+    (for an **owner-mark violation**, replace that line's `[상원]`·`[지혜]` with `[기계]` and add `(dev 불가: 운영 화면)`, then call again —
     prefixing `[dev]` still yields 65, and an `[x]` line carried with its verdict tag is no exception; never drop the item) (never fall back to `--items-file 없음` — that silently drops verification items). Only for a **prose
     violation** move the prose to `## 변경 요약` and **issue** with `--items-file 없음` (a `(승격만)` ticket). In that case also
     report `BLOCKED: 배포 대기 항목 형태 위반 — PR #<pr>` in ④ Report.
@@ -681,10 +689,14 @@ exit) issues — when the judgment fails, issue (fail-closed: a code commit with
     `BLOCKED: 배포 대기 이슈 deploy-wait 라벨 부착 실패 — #<번호>` in ④ Report and ask the human for
     **the 3-rung recovery in `references/loop-conventions.md` §8**. Do not stack another attempt at the same
     label edit here (#223). Never pass over it silently.
-  - **exit 3 (the issue was created · `deploy-wait` and the marker are fine — only `needs:hardware` is
-    missing, #570)** — `--hardware` was given but the existence lookup failed (transient outage) or the label
+  - **exit 3 (the issue was created · `deploy-wait` and the marker are fine — only an extra mark is
+    missing: `needs:hardware` (#570) · BoDAT stage label · epic inheritance/link)** — `--hardware` was given but the existence lookup failed (transient outage) or the label
     did not attach. Report `BLOCKED: 배포 대기 이슈 needs:hardware 누락 — #<번호>` in ④ Report and ask the
     human for one line: `gh issue edit <번호> --repo <repo> --add-label needs:hardware` (not the 3-rung recovery).
+    A missing BoDAT first stage label (`dev 검증 대기` when an open `[dev]` line exists, otherwise `승격 대기`), a failed parent
+    inheritance, or a missing epic sub-issue link is the same exit 3 (ggqgga/BodaT#8767) — report it as
+    `BLOCKED: 배포 대기 이슈 부가 표시 누락(<what stderr names>) — #<번호>` and ask only for that one step.
+    With `--parent-issue`, the parent's `Epic #N` becomes the body's first line.
 
   `deploy-wait` is both the bucket label `loop-status.sh` uses to separate deploy-waiting from needs-human and
   **the lane mark by which the deploy-cycle loop picks this ticket up** — that one label is mandatory.
