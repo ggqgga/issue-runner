@@ -663,7 +663,8 @@ exit) issues — when the judgment fails, issue (fail-closed: a code commit with
   ```
 
   Always pass the issue the PR closes as `--parent-issue` — its `Epic #N` becomes the deploy-wait issue's first line and an epic
-  sub-issue link (BoDAT decision 8, #8767). Omit it only when the PR closes no issue.
+  sub-issue link (BoDAT decision 8, #8767). Omit it when the PR closes no issue **or closes an issue in another repo** — the script
+  looks the parent up in the publishing repo, so a foreign number fails inheritance with exit 3 (#673, 12-05). Pass P via `--priority` then.
 
   **The title regex (`배포 대기: PR #<M>`) · the section names (`## 검증 URL`·`## 라이브/하드웨어 검증 항목`) ·
   `없음` · `(승격만)` are the parsing contract deploy-cycle and hotfix read**, and their SSOT is that
