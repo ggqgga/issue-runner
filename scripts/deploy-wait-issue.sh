@@ -222,6 +222,7 @@ fi
 
 # ⑵ 라벨 — P 상속(명시 > 부모 상속 > 없음) · 에픽 상속(부모의 에픽 — 본문 첫 줄 `Epic #N` + sub-issue, BoDAT 결정 8)
 epic=
+inherit_failed=0  # --parent-issue 상속이 실패했다 → 에픽 연결이 빠졌을 수 있어 exit 3
 if [ -n "$parent" ]; then
   case "$parent" in
     ''|*[!0-9]*) echo "deploy-wait-issue: --parent-issue 가 숫자가 아니다: $parent — P·에픽 상속 생략" >&2 ;;
@@ -230,8 +231,9 @@ if [ -n "$parent" ]; then
       if inh=$("$here/spinoff-inherit.sh" "$repo" "$parent" 2>/dev/null) && eval "$inh"; then
         [ -n "$given_priority" ] && priority=$given_priority
       else
-        priority=$given_priority; epic=
-        echo "deploy-wait-issue: 상속 실패(부모 #$parent) — P 라벨·에픽 연결 없이 발행한다" >&2
+        priority=$given_priority; epic=; inherit_failed=1
+        if [ -n "$given_priority" ]; then lost="에픽 연결"; else lost="P 라벨·에픽 연결"; fi
+        echo "deploy-wait-issue: 상속 실패(부모 #$parent) — $lost 없이 발행한다(손으로 이을 것)" >&2
       fi ;;
   esac
 fi
@@ -365,11 +367,12 @@ if [ "$labels_ok" = 1 ]; then
       || { echo "deploy-wait-issue: needs:hardware 라벨 부착 실패 — #$num (손으로 붙일 것)" >&2; hw_missing=1; }
   fi
   if [ -n "$stage" ]; then
-    gh issue edit "$num" --repo "$repo" --add-label "$stage" >/dev/null 2>&1 \
-      || { echo "deploy-wait-issue: 단계 라벨 '$stage' 부착 실패 — #$num (손으로 붙일 것)" >&2; extra_missing=1; }
+    st_err=$(gh issue edit "$num" --repo "$repo" --add-label "$stage" 2>&1 >/dev/null) \
+      || { echo "deploy-wait-issue: 단계 라벨 '$stage' 부착 실패 — #$num (손으로 붙일 것): $(printf '%s\n' "$st_err" | tail -1)" >&2; extra_missing=1; }
   fi
 else
   echo "deploy-wait-issue: 라벨 없이 발행됨(재시도 소진) — #$num" >&2
+  [ -n "$stage" ] && echo "deploy-wait-issue: 단계 라벨 '$stage' 도 없다 — deploy-wait 복구 때 함께 붙일 것 — #$num" >&2
   rc=2
 fi
 
@@ -378,8 +381,8 @@ if [ -n "$epic" ]; then
   iid=$(gh api "repos/$repo/issues/$num" --jq .id 2>/dev/null)
   case "$iid" in
     ''|*[!0-9]*) false ;;
-    *) gh api -X POST "repos/$repo/issues/$epic/sub_issues" -F "sub_issue_id=$iid" >/dev/null 2>&1 ;;
-  esac || { echo "deploy-wait-issue: 에픽 #$epic sub-issue 연결 실패 — #$num (손으로 이을 것)" >&2; extra_missing=1; }
+    *) sub_err=$(gh api -X POST "repos/$repo/issues/$epic/sub_issues" -F "sub_issue_id=$iid" 2>&1 >/dev/null) ;;
+  esac || { echo "deploy-wait-issue: 에픽 #$epic sub-issue 연결 실패 — #$num (손으로 이을 것): $(printf '%s\n' "${sub_err:-}" | tail -1)" >&2; extra_missing=1; }
 fi
 
 # ⑸ PR 마커 — 폴백 건에서도 반드시 남긴다(티켓은 있는데 아무도 모르는 상태 방지)
@@ -390,7 +393,7 @@ gh pr comment "$pr" --repo "$repo" --body "배포 대기: #$num" >/dev/null 2>&1
 
 # needs:hardware 만 빠진 건은 exit 3 — deploy-wait·마커 실패(2)와 복구 절차가 달라 섞지 않는다(#570).
 # 둘 다면 2 가 이긴다(3단 복구가 더 무겁고, 그 안에서 라벨을 다시 읽는다).
-[ "$rc" = 0 ] && { [ "$hw_missing" = 1 ] || [ "$extra_missing" = 1 ]; } && rc=3
+[ "$rc" = 0 ] && { [ "$hw_missing" = 1 ] || [ "$extra_missing" = 1 ] || [ "$inherit_failed" = 1 ]; } && rc=3
 
 printf '%s\n' "$num"
 exit "$rc"

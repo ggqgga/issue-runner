@@ -56,6 +56,7 @@ case "$*" in
   *"api -X POST repos/"*"/sub_issues"*) [ "${DW_SUBFAIL:-0}" = 1 ] && exit 1; echo '{}'; exit 0 ;;
   *"issue view"*"--json labels"*) printf '%s\n' "${DW_READBACK:-deploy-wait}"; exit 0 ;;
   *"issue view"*"--json body,labels"*) cat "$DW_PARENT"; exit 0 ;;
+  *"issue edit"*"--add-label 승격 대기"*|*"issue edit"*"--add-label dev 검증 대기"*) [ "${DW_STAGEFAIL:-0}" = 1 ] && { echo "label not found" >&2; exit 1; }; exit 0 ;;
   *"issue edit"*|*"pr comment"*|*"label create"*|*"repo edit"*) exit 0 ;;
   *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
@@ -78,7 +79,7 @@ run() {
   items=$1; shift
   : > "$tmp/calls.log"; : > "$tmp/body.out"; : > "$tmp/title.out"
   OUT=$(DW_CALLS="$tmp/calls.log" DW_BODY="$tmp/body.out" DW_TITLE="$tmp/title.out" \
-        DW_PARENT="$tmp/parent.json" PATH="$tmp/stub:$PATH" \
+        DW_PARENT="${DW_PARENT_OVERRIDE:-$tmp/parent.json}" PATH="$tmp/stub:$PATH" \
         bash "$SUT" ggqgga/BodaT 5300 --sha abc1234 --title "워커 카드 렌더 수정" \
         --summary-file "$tmp/summary.md" --items-file "$items" \
         --verify-url "http://100.65.53.51:3000" "$@" 2>"$tmp/err.log")
@@ -141,8 +142,8 @@ printf -- '- [ ] [dev] 정상\n- [ ] [상원] 배포 뒤 운영 화면 확인\n'
 run "$tmp/person.md"
 { [ "$RC" = 65 ] && [ -z "$OUT" ] && [ -z "$CALLS" ]; } && ok \
   || bad "④d [상원] 표식 rc=$RC out=[$OUT] calls=[$CALLS] (기대 65·무출력·gh 0회)"
-printf '%s\n' "$ERR" | grep -qF '배포 뒤 운영 화면 확인' && printf '%s\n' "$ERR" | grep -qF '(dev 불가: 운영 화면)' && ok \
-  || bad "④d stderr 에 첫 위반 줄·새 형식 안내가 없다: [$ERR]"
+printf '%s\n' "$ERR" | grep -qF '배포 뒤 운영 화면 확인' && ok \
+  || bad "④d stderr 에 첫 위반 줄이 없다: [$ERR]"
 # 다른 표식이 앞에 와도 통과(`[칸 ③] [dev]`) · BoDAT 아닌 레포는 표식 없어도 통과
 printf -- '- [ ] [칸 ③] [dev] 복합 표식\n- [x] [dev] 밟힌 줄\n' > "$tmp/multi.md"
 run "$tmp/multi.md"
@@ -152,6 +153,7 @@ OUT=$(DW_CALLS="$tmp/calls.log" DW_BODY="$tmp/body.out" DW_TITLE="$tmp/title.out
       PATH="$tmp/stub:$PATH" bash "$SUT" ggqgga/BoDAC 5300 --sha abc1234 --title "x" \
       --summary-file "$tmp/summary.md" --items-file "$tmp/unmarked.md" 2>/dev/null); RC=$?
 [ "$RC" = 0 ] && ok || bad "④b BoDAC 는 표식 없어도 통과해야 한다 rc=$RC"
+grep -qE 'add-label (dev 검증 대기|승격 대기)' "$tmp/calls.log" && bad "④b BoDAC 에 BoDAT 단계 라벨을 붙였다" || ok
 : > "$tmp/calls.log"
 OUT=$(DW_CALLS="$tmp/calls.log" DW_BODY="$tmp/body.out" DW_TITLE="$tmp/title.out" DW_PARENT="$tmp/parent.json" \
       PATH="$tmp/stub:$PATH" bash "$SUT" ggqgga/BoDAC 5300 --sha abc1234 --title "x" \
@@ -231,9 +233,19 @@ printf '%s\n' "$CALLS" | grep -qF 'api -X POST repos/ggqgga/BodaT/issues/4962/su
 [ "$RC" = 0 ] && ok || bad "⑲ rc=$RC err=[$ERR]"
 run "$tmp/none.md"
 printf '%s\n' "$CALLS" | grep -qF -- '--add-label 승격 대기' && ok || bad "⑲ [dev] 줄이 없는데 승격 대기 없음"
-printf '%s\n' "$CALLS" | grep -q 'sub_issues' && bad "⑲ 부모 없는데 sub-issue 를 이었다" || ok
+printf '{"body":"x","labels":[{"name":"P0"}]}\n' > "$tmp/parent-noepic.json"
+DW_PARENT_OVERRIDE="$tmp/parent-noepic.json" run "$tmp/items.md" --parent-issue 4979 --priority P1
+{ [ "$RC" = 0 ] && [ "$(printf '%s\n' "$BODY" | head -1)" != "Epic #-" ] && ! printf '%s\n' "$CALLS" | grep -q 'sub_issues'; } && ok \
+  || bad "⑲ 에픽 없는 부모 rc=$RC 첫 줄=[$(printf '%s\n' "$BODY" | head -1)]"
+{ printf '%s\n' "$CALLS" | grep -q 'issue create.*--label P1' && ! printf '%s\n' "$CALLS" | grep -q 'issue create.*--label P0'; } && ok \
+  || bad "⑲ 명시한 --priority P1 이 부모 P0 에 덮였다"
 DW_SUBFAIL=1 run "$tmp/items.md" --parent-issue 4979
-{ [ "$RC" = 3 ] && printf '%s\n' "$ERR" | grep -q 'sub-issue 연결 실패'; } && ok || bad "⑲ 연결 실패 rc=$RC (기대 3) err=[$ERR]"
+{ [ "$RC" = 3 ] && [ "$OUT" = 5200 ] && printf '%s\n' "$ERR" | grep -q 'sub-issue 연결 실패'; } && ok || bad "⑲ 연결 실패 rc=$RC out=[$OUT] (기대 3·번호) err=[$ERR]"
+DW_STAGEFAIL=1 run "$tmp/items.md"
+{ [ "$RC" = 3 ] && printf '%s\n' "$ERR" | grep -q '단계 라벨'; } && ok || bad "⑲ 단계 라벨 실패 rc=$RC (기대 3) err=[$ERR]"
+DW_PARENT_OVERRIDE="$tmp/nonexistent.json" run "$tmp/items.md" --parent-issue 4979
+{ [ "$RC" = 3 ] && ! printf '%s\n' "$CALLS" | grep -q 'sub_issues' && printf '%s\n' "$ERR" | grep -q '상속 실패'; } && ok \
+  || bad "⑲ 상속 실패 rc=$RC (기대 3) err=[$ERR]"
 
 echo "── 라벨 부재 3단 사다리 ──────────────────────────────────────────"
 

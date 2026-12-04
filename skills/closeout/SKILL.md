@@ -534,6 +534,10 @@ worktree(`agent/issue-<N>`)를 직접 정리한다. `--merged` 는 squash 머지
     배포 뒤 회차가 밟는다.
   - **`[칸 ③-prod]`** — 배포된 코드를 운영 TEST 워커(프로필 #18)로 밟아야 하는 실장비 줄(dev 워커로 재현할 수 없는 것만).
     옛 표식 `[칸 ③]` 은 같은 뜻으로 계속 읽힌다(`smoke-tally.sh`·`deploy-wait-issue.sh`·BoDAT deploy-cycle ⑤) — 새로 쓰지 않는다.
+  - **BoDAT `[건님]` 은 세 경우만이다**(BoDAT `Plans/m2-automation-redesign.md` 결정 10, #8767) — ① 사람의 손·장비가 닿아야 하는 일
+    (현장 설치·UAC·직원 PC) ② 기계에 권한이 없는 운영 조작(운영 미니 비밀값·sudo 재적재) ③ 사람만 정할 판단(운영 작업 대상·다운타임 허용).
+    운영 화면을 보는 줄은 `[기계]` 다. 운영 데이터를 바꾸는 조작은 배포 뒤 줄로 두지 않고 `[dev]` 줄로 떼어 dev 에서 밟는다.
+    **줄마다 끝에 `(왜: … 면 문제)` 로 문제 조건을 적는다** — 배포 뒤 판정은 줄 문구가 아니라 이 조건으로 한다.
   - **BoDAT 는 줄마다 표식이 필수다**(결정 18) — 사람 조작이면 `[건님]`, 모르면 `[dev]`. 표식 없는 줄은
     `deploy-wait-issue.sh` 가 거부한다(exit 65). **담당자 표식 `[상원]`·`[지혜]` 는 배포 대기에 쓰지 않는다**(#643, 2026-11-26 건님 결정 —
     있으면 같은 exit 65) — 배포 뒤 운영 화면 확인 줄은 `- [ ] [기계] 배포 뒤 운영 <화면>(<경로>)에서 … (dev 불가: 운영 화면)`
@@ -575,6 +579,9 @@ worktree(`agent/issue-<N>`)를 직접 정리한다. `--merged` 는 squash 머지
     [--parent-issue <부모 이슈#>] [--hardware]
   ```
 
+  `--parent-issue` 에는 그 PR 이 닫는 이슈 번호를 항상 넘긴다 — 그 이슈의 `Epic #N` 이 배포 대기 이슈 첫 줄과 에픽 sub-issue 로
+  이어진다(BoDAT 결정 8, #8767). 닫는 이슈가 없을 때만 뺀다.
+
   **제목 정규식(`배포 대기: PR #<M>`) · 절 이름(`## 검증 URL`·`## 라이브/하드웨어 검증 항목`) · `없음` ·
   `(승격만)` 은 deploy-cycle·hotfix 이 읽는 파싱 계약**이고, 그 SSOT 는 그 스크립트의 머리 주석이다
   (여기 산문이 아니다 — 리터럴을 바꾸려면 그 소비자부터 고쳐라). 하는 일: 항목 형태를 강제하고(`없음` 한
@@ -599,13 +606,13 @@ worktree(`agent/issue-<N>`)를 직접 정리한다. `--merged` 는 squash 머지
     `BLOCKED: 배포 대기 이슈 deploy-wait 라벨 부착 실패 — #<번호>` 로 올리고, 사람에게
     **`references/loop-conventions.md` §8 의 3단 복구**를 요구한다. 여기서 같은 라벨 편집을 겹쳐 시도하지
     마라(#223). 조용히 넘어가지 마라.
-  - **exit 3 (이슈는 생성됨 · deploy-wait·마커는 정상 — `needs:hardware` 만 빠짐, #570)** — `--hardware`
+  - **exit 3 (이슈는 생성됨 · deploy-wait·마커는 정상 — 부가 표시만 빠짐: `needs:hardware`(#570) · BoDAT 단계 라벨 · 에픽 상속/연결)** — `--hardware`
     를 줬는데 존재 판정이 실패했거나(일시 장애) 부착이 안 된 것이다. ④ Report 에
     `BLOCKED: 배포 대기 이슈 needs:hardware 누락 — #<번호>` 로 올리고 사람에게
     `gh issue edit <번호> --repo <repo> --add-label needs:hardware` 한 줄을 요구한다(3단 복구 아님).
-    BoDAT 첫 단계 라벨(열린 `[dev]` 줄이 있으면 `dev 검증 대기`, 없으면 `승격 대기`)이나 에픽 sub-issue 연결이 빠져도
-    같은 exit 3 이다(ggqgga/BodaT#8767) — stderr 가 빠진 것을 짚는다. 그 한 줄(`gh issue edit … --add-label "<단계>"` 또는
-    에픽 sub-issue 연결)만 요구한다. `--parent-issue` 를 주면 부모의 `Epic #N` 이 본문 첫 줄로 이어진다.
+    BoDAT 첫 단계 라벨(열린 `[dev]` 줄이 있으면 `dev 검증 대기`, 없으면 `승격 대기`)·부모 상속·에픽 sub-issue 연결이 빠져도
+    같은 exit 3 이다(ggqgga/BodaT#8767) — 보고 줄은 `BLOCKED: 배포 대기 이슈 부가 표시 누락(<stderr 가 짚은 것>) — #<번호>` 로 쓰고
+    그 한 단계(`gh issue edit … --add-label "<단계>"` · 본문 첫 줄 `Epic #N` · 에픽 sub-issue 연결)만 요구한다. `--parent-issue` 를 주면 부모의 `Epic #N` 이 본문 첫 줄로 이어진다.
 
   `deploy-wait` 는 `loop-status.sh` 가 배포대기와 needs-human 을 갈라 세는 버킷 라벨이자 **deploy-cycle
   루프가 이 티켓을 집는 레인 표식**이다 — 이 라벨 하나가 필수다. **closeout 은 `needs-human` 을 붙이지
