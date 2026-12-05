@@ -137,6 +137,7 @@ the dedicated `Epic #N` line and closes only epics with **at least 1 leaf, all C
 - `closed` — the epic was closed (evidence comment + `--reason completed`). Write it into ④ Report as
   `에픽 종료: #N(<repo short name>, leaf K)` (K = the length of `leaves`).
 - `note` — a normal state where **nothing was touched**. **Do not report it.**
+  Only `완료 기준 자동 체크 K개(#a,…)` comes after a write — it ticked the epic body's finished `#N` lines to `[x]`. Informational, no action (#677).
 - `warn` — the judgment was **deferred** (the leaf search or open-issue listing hit a cap) or a
   lookup/write failed (including a deploy-wait issue's PR lookup). Copy `why` verbatim into ④ Report's warn
   line. A deferral is not a failure, so exit 0 is possible.

@@ -37,6 +37,8 @@
 #      leaf 와의 연결은 제목의 `PR #M` → 그 PR 의 closingIssuesReferences·head 브랜치로 **파생**한다
 #      (발행 형식에 leaf 자리표가 없다 — 제목·본문의 `#leaf` 언급은 보조). 조회 실패는 warn + rc 1
 #      (fail-closed), 상한은 warn + 보류. `--dry-run` 도 같은 note 를 낸다(#328 이 dry-run 출력으로 판정한다).
+#   ⑬ (#677) ⓐ 가 세기 직전, 같은 레포 `#N` 만 가리키는 미체크 줄은 그 번호가 전부 끝났으면 `[x]` 로
+#      바꾼다(본문 갱신 · note). 산문·다른 레포 참조 줄은 그대로라 ⓐ 가 계속 막는다.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -104,6 +106,14 @@ case "${1:-} ${2:-}" in
     # 거짓 실패(⑦-c) — 서버엔 붙었는데(위에서 이미 반영) 클라이언트는 실패로 본다.
     [ -z "${STUB_COMMENT_GHOST:-}" ] || exit 1
     exit 0 ;;
+  "issue edit")
+    # ⑬ 완료 기준 자동 체크 — `--body-file` 내용을 그대로 떠 둔다(바뀐 줄 외 바이트 보존 단언용).
+    [ -z "${STUB_EDIT_FAIL:-}" ] || { echo "gh: edit boom" >&2; exit 1; }
+    while [ $# -gt 0 ]; do
+      [ "$1" = "--body-file" ] && { cp "$2" "$STUB_EDITED"; break; }
+      shift
+    done
+    exit 0 ;;
   "issue close")
     [ -z "${STUB_CLOSE_FAIL:-}" ] || exit 1
     # 처음 N 번만 실패 — 같은 틱 재시도(⑦-b)가 실제로 재시도하는지 센다.
@@ -136,6 +146,13 @@ if [ "${1:-}" = "api" ]; then
         shift
       done
       jq -c "$jqf" "$STUB_COMMENTS"; exit 0 ;;
+    *repos/*/issues/[0-9]*)
+      # ⑬ 체크 줄의 `#N` 조회 — 픽스처(`refs`)에 없는 번호는 진짜 gh 처럼 404 로 실패한다.
+      [ -z "${STUB_REF_FAIL:-}" ] || { echo "gh: ref boom" >&2; exit 1; }
+      n=${2##*/}
+      jq -e --arg m "$n" '.[$m] // empty' "$STUB_REFS" 2>/dev/null \
+        || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+      exit 0 ;;
   esac
 fi
 exit 1
@@ -180,13 +197,17 @@ comments() { printf '%s' "${1:-[]}" > "$tmp/comments.json"; }
 deploy() { printf '%s' "$1" > "$tmp/deploy.json"; }
 # prs <json오브젝트 {"M": {closingIssuesReferences, headRefName}}> — `gh pr view M --json …` 응답(⑫)
 prs() { printf '%s' "$1" > "$tmp/prs.json"; }
+# refs <json오브젝트 {"N": REST 이슈 응답}> — `gh api repos/<repo>/issues/N` 응답(⑬)
+refs() { printf '%s' "$1" > "$tmp/refs.json"; }
 
 reset() {
   epics '[{"number":100,"title":"에픽","labels":[{"name":"epic"}]}]'
   search '[]'
   deploy '[]'
   prs '{}'
+  refs '{}'
   comments '[]'
+  rm -f "$tmp/edited"
   : > "$tmp/gh.log"
   : > "$tmp/close.cnt"
   : > "$tmp/comments.cnt"
@@ -195,6 +216,7 @@ reset() {
   STUB_DEPLOY_FAIL=""; STUB_PR_FAIL=""; STUB_PR_EMPTY=""
   STUB_CLOSE_FAIL_TIMES=0
   STUB_COMMENTS_FAIL=""; STUB_JQ_FAIL_PAT=""
+  STUB_REF_FAIL=""; STUB_EDIT_FAIL=""
   WORKDIR="$tmp/work"; LIMIT=100; PER=100; OPEN=500; ARGS=()
 }
 
@@ -215,6 +237,7 @@ export STUB_COMMENT_GHOST="" STUB_COMMENTS_FAIL_AFTER=0
 export STUB_EPICS_FAIL="" STUB_SEARCH_FAIL="" STUB_COMMENT_FAIL="" STUB_CLOSE_FAIL=""
 export STUB_CLOSE_FAIL_TIMES=0
 export STUB_COMMENTS_FAIL="" STUB_JQ_FAIL_PAT=""
+export STUB_REFS="$tmp/refs.json" STUB_EDITED="$tmp/edited" STUB_REF_FAIL="" STUB_EDIT_FAIL=""
 RC=0
 out=""
 
@@ -841,6 +864,105 @@ search "$(two_leaves)"
 run
 check "⑫-e dry-run: 미체크 note dry_run:true" \
   "$([ "$(ev note | jq -r '.dry_run')" = 'true' ] && echo ok || echo no)"
+
+echo "── ⑬ 닫기 전 #N 참조 체크 줄 자동 체크 (#677) ──"
+# 실측(2026-12-04): BodaT #7165·#7753 은 leaf 가 전부 닫혔는데 본문의 `- [ ] #N` 줄을 아무 장치도
+# 체크하지 않아 ⓐ 가 영영 막았다. 같은 레포 `#N` 만 가리키는 줄은 그 번호가 끝났으면 `[x]` 로 바꾸고,
+# 산문·다른 레포 참조 줄은 사람 몫으로 남겨 ⓐ 가 계속 막는다(#343 의 BoDAC #2 사례 보존).
+epic_body() {  # epic_body <본문> — 에픽 100 하나
+  jq -n --arg b "$1" '[{number:100, title:"에픽", labels:[{name:"epic"}], body:$b}]'
+}
+iss() { jq -n --arg s "$1" --arg r "${2:-}" '{state:$s, state_reason:(if $r == "" then null else $r end)}'; }
+prr() { jq -n --arg m "${1:-}" '{state:"closed", state_reason:null,
+  pull_request:{merged_at:(if $m == "" then null else $m end)}}'; }
+ref_lookups() { local n; n=$(grep -cE '^api repos/owner/repo/issues/[0-9]+$' "$tmp/gh.log") || n=0; printf '%s' "${n:-0}"; }
+# 바이트 비교 — `$(cat)` 은 끝 개행을 깎아 `--body-file` 의 존재 이유(끝 개행 보존)를 못 문다
+edited_is() { if printf '%s' "$1" | cmp -s - "$tmp/edited"; then echo ok; else echo no; fi; }
+note_has() { if ev note | jq -r '.why' | grep -qxF "$1"; then echo ok; else echo no; fi; }
+
+# ⓐ 유일한 미체크 줄이 완료로 닫힌 #101 → 본문 갱신 + 닫힘
+reset
+epics "$(epic_body $'## 완료 기준\n- [x] 설계\n- [ ] #101 첫 작업\n')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a}')"
+run
+check "⑬-a 본문이 - [x] #101 로 갱신(나머지 바이트·끝 개행 보존)" "$(edited_is $'## 완료 기준\n- [x] 설계\n- [x] #101 첫 작업\n')"
+check "⑬-a closed" "$(has_ev closed)"
+check "⑬-a note 자동 체크 1개(#101)" "$(note_has '완료 기준 자동 체크 1개(#101)')"
+check "⑬-a rc 0" "$([ "$RC" = 0 ] && echo ok || echo no)"
+
+# ⓑ 산문 미체크 줄이 함께 있으면 #101 줄만 체크하고 닫지 않는다. 같은 번호는 한 번만 조회한다.
+reset
+epics "$(epic_body $'- [ ] #101 첫 작업\n  - [ ] #101 하위 재언급\n- [ ] 운영에서 1주 관측')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a}')"
+run
+check "⑬-b #101 줄만 체크" "$(edited_is $'- [x] #101 첫 작업\n  - [x] #101 하위 재언급\n- [ ] 운영에서 1주 관측')"
+check "⑬-b closed 없음" "$(no_ev closed)"
+check "⑬-b note 완료 기준 미체크 1개" "$(note_has '완료 기준 미체크 1개')"
+check "⑬-b 같은 번호 조회 1회" "$([ "$(ref_lookups)" = 1 ] && echo ok || echo no)"
+
+# ⓒ 끝나지 않은 참조(열림·not_planned·머지 안 된 PR·404)는 그대로, 머지된 PR 줄만 체크
+reset
+epics "$(epic_body $'- [ ] #201 열림\n- [ ] #202 계획 취소\n- [ ] PR #203 머지 안 됨\n- [ ] PR #204 머지됨\n- [ ] #205 없음')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss open)" --argjson b "$(iss closed not_planned)" \
+  --argjson c "$(prr)" --argjson d "$(prr 2026-12-01T00:00:00Z)" '{"201":$a,"202":$b,"203":$c,"204":$d}')"
+run
+check "⑬-c 머지된 PR 줄만 체크" "$(edited_is $'- [ ] #201 열림\n- [ ] #202 계획 취소\n- [ ] PR #203 머지 안 됨\n- [x] PR #204 머지됨\n- [ ] #205 없음')"
+check "⑬-c closed 없음" "$(no_ev closed)"
+check "⑬-c note 완료 기준 미체크 4개" "$(note_has '완료 기준 미체크 4개')"
+check "⑬-c 404 는 실패가 아니다(rc 0 · warn 없음)" "$([ "$RC" = 0 ] && [ "$(no_ev warn)" = ok ] && echo ok || echo no)"
+
+# ⓓ 다른 레포 참조가 섞인 줄은 산문 — 조회도 갱신도 없다
+reset
+epics "$(epic_body $'- [ ] #101 와 other/repo#5 함께')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a,"5":$a}')"
+run
+check "⑬-d 갱신 0 · 조회 0" "$([ "$(count_cmd 'issue edit')" = 0 ] && [ "$(ref_lookups)" = 0 ] && echo ok || echo no)"
+check "⑬-d note 완료 기준 미체크 1개 · closed 없음" "$([ "$(note_has '완료 기준 미체크 1개')" = ok ] && [ "$(no_ev closed)" = ok ] && echo ok || echo no)"
+
+# ⓔ --dry-run — 쓰지 않고 "예정" note, 이어지는 판정은 체크했다고 가정한 본문으로
+reset
+ARGS=(--dry-run)
+epics "$(epic_body $'- [ ] #101 첫 작업')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a}')"
+run
+check "⑬-e edit 0회" "$([ "$(count_cmd 'issue edit')" = 0 ] && echo ok || echo no)"
+check "⑬-e note 자동 체크 예정 1개(#101)" "$(note_has '완료 기준 자동 체크 예정 1개(#101)')"
+check "⑬-e 가정한 본문으로 closed 예측" "$(has_ev closed)"
+
+# ⓕ 조회 실패 · 본문 갱신 실패 → warn · rc 1 · 닫기 0
+reset
+epics "$(epic_body $'- [ ] #101 첫 작업')"
+search "$(two_leaves)"
+STUB_REF_FAIL=1
+run
+check "⑬-f 조회 실패 → warn · rc 1 · 쓰기 0" \
+  "$([ "$(has_ev warn)" = ok ] && [ "$RC" = 1 ] && [ "$(count_cmd 'issue (edit|comment|close)')" = 0 ] && echo ok || echo no)"
+reset
+epics "$(epic_body $'- [ ] #101 첫 작업')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a}')"
+STUB_EDIT_FAIL=1
+run
+check "⑬-f 갱신 실패 → warn · rc 1 · 닫기 0" \
+  "$([ "$(has_ev warn)" = ok ] && [ "$RC" = 1 ] && [ "$(count_cmd 'issue (comment|close)')" = 0 ] && echo ok || echo no)"
+
+# ⓖ 미체크 줄 없는 에픽 · 열린 leaf 가 있는 에픽 → 조회·갱신 0회(기존 경로의 호출 수 불변)
+reset
+epics "$(epic_body $'- [x] #101 다 됨')"
+search "$(two_leaves)"
+run
+check "⑬-g 미체크 없음 → 조회·갱신 0 · closed" \
+  "$([ "$(ref_lookups)" = 0 ] && [ "$(count_cmd 'issue edit')" = 0 ] && [ "$(has_ev closed)" = ok ] && echo ok || echo no)"
+reset
+epics "$(epic_body $'- [ ] #101 첫 작업')"
+search "$(jq -n --argjson a "$(leaf 101 100 closed)" --argjson b "$(leaf 102 100 open)" '[$a,$b]')"
+run
+check "⑬-g 열린 leaf → 조회·갱신 0" "$([ "$(ref_lookups)" = 0 ] && [ "$(count_cmd 'issue edit')" = 0 ] && echo ok || echo no)"
 
 echo "epic-sweep: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
