@@ -511,6 +511,24 @@ echo '[]' > "$tmp/fx/ggqgga_DeployFail.pr_open.json"
 echo '[]' > "$tmp/fx/ggqgga_DeployFail.pr_closed.json"
 echo '[]' > "$tmp/fx/ggqgga_DeployFail.issues_closed.json"
 
+# ── 픽스처: ggqgga/NotBefore (#676) — 날짜 게이트는 `막힘` 칸에 날짜로 ───────────
+# 오늘은 env `ISSUE_RUNNER_TODAY=2026-12-05` 로 고정한다(eligible-issues.sh 와 같은 이음매).
+#   #60  Not before 미래                    → 막힘 `#60 ← 2026-12-18(날짜)`
+#   #61  Not before 오늘                    → 대기(그날 당일부터 집는다)
+#   #62  Not before 미래 + Blocked by #61   → 막힘 — 날짜와 블로커를 함께 보인다
+#   #63  Not before 형식 오류               → 막힘 `(날짜 형식 오류)` — 디스패처가 막는 것과 같다
+sed "s/@NOW@/$NOW/g" > "$tmp/fx/ggqgga_NotBefore.issues.json" <<'FX'
+[
+ {"number":63,"title":"없는 달","createdAt":"@NOW@","body":"Not before: 2026-13-01","labels":[{"name":"agent-ready"}]},
+ {"number":62,"title":"날짜 + 블로커","createdAt":"@NOW@","body":"Not before: 2026-12-18\nBlocked by #61","labels":[{"name":"agent-ready"}]},
+ {"number":61,"title":"오늘","createdAt":"@NOW@","body":"배경\nnot before: 2026-12-05","labels":[{"name":"agent-ready"}]},
+ {"number":60,"title":"미래","createdAt":"@NOW@","body":"Not before: 2026-12-18","labels":[{"name":"agent-ready"}]}
+]
+FX
+echo '[]' > "$tmp/fx/ggqgga_NotBefore.pr_open.json"
+echo '[]' > "$tmp/fx/ggqgga_NotBefore.pr_closed.json"
+echo '[]' > "$tmp/fx/ggqgga_NotBefore.issues_closed.json"
+
 # ── 픽스처: ggqgga/Holds (holds) — 보류 칸 가르기 (#244) ────────────────────
 # 기계 정지에서 `needs-human` 이 떨어진 뒤, `hold:*` 만 붙은 이슈가 `대기`(= 집을 수 있는
 # 이슈)로 새면 needs-human 칸이 "손댈 게 없는 것" 으로 찼던 오류의 **반대 방향**이 된다.
@@ -1579,6 +1597,13 @@ run --repo ggqgga/DeployFail --since 24h
 ck "deploy fail: exit 0" "$RC" 0
 has_line "배포 실패 → needs-human(사유 = 배포 실패)" "$tmp/out" "  needs-human    1  #51(대기, 배포 실패)"
 has_line "배포 실패 없는 배포 대기는 배포대기 그대로" "$tmp/out" "  배포대기       1  #50"
+
+# ── (#676) 날짜 게이트 — `Not before:` 가 오늘보다 뒤면 `대기` 가 아니라 `막힘`(날짜와 함께) ──
+ISSUE_RUNNER_TODAY=2026-12-05 run --repo ggqgga/NotBefore --since 24h
+ck "notbefore: exit 0" "$RC" 0
+has_line "(#676) 오늘 날짜는 대기" "$tmp/out" "  대기           1  #61"
+has_line "(#676) 막힘 — 블로커 번호 자리에 날짜 · 형식 오류도 막힘 · 블로커와 함께면 둘 다" "$tmp/out" \
+  "  막힘           3  #63 ← 2026-13-01(날짜 형식 오류) #62 ← 2026-12-18(날짜) #61(대기) #60 ← 2026-12-18(날짜)"
 
 # ── ⑭ (#248) 대기/막힘 — 블로커가 열려 있으면 `대기` 가 아니라 `막힘` ────────
 run --repo ggqgga/Blockers --since 24h

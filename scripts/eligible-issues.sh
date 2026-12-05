@@ -2,6 +2,9 @@
 # 계정 전체에서 디스패치 가능한 이슈를 우선순위 정렬 JSON 배열로 출력.
 # 자격: open + agent-ready + ¬agent:claimed + ¬needs-human + ¬hold:*(접두, #242) +
 #       모든 블로커가 CLOSED (블로커 = 본문 "Blocked by #N" 라인의 N ∪ blocked-by:<N> 라벨의 N, OR·dedupe)
+#       + 날짜 게이트 통과(#676 — 본문 전용 줄 "Not before: YYYY-MM-DD" 가 없거나, 그 날짜 ≤ 오늘(Asia/Seoul,
+#       테스트는 env ISSUE_RUNNER_TODAY). 형식 오류·없는 날짜는 warn 과 함께 막는다. 판정은 lib/loop.jq
+#       `not_before_of`·`not_before_blocks` 한 자리 — loop-status.sh 의 `막힘` 칸도 같은 술어를 쓴다)
 # 정렬: **P0 먼저, 나머지는 생성순(created asc = FIFO)** — 키는 `(priority, createdAt)` 둘뿐이다.
 #       우선순위 축은 `P0`(장애·차단) 과 그 밖(P1·라벨 없음·과도기의 잔여 P2) 둘뿐이다 (#401).
 #       폐지된 것: `P2` 등급 · 시작한 에픽의 leaf 를 같은 P 안에서 먼저 집던 finish-first 정렬
@@ -22,6 +25,8 @@
 #   · **stdout = 후보 JSON 배열 하나뿐.** 디스패처 파이프라인이 이걸 SSOT 로 읽으므로
 #     어떤 진단도 stdout 으로 새면 안 된다(한 바이트도 더하지 않는다).
 #   · stderr = 진단. 게이트에 탈락한 이슈마다 `blocked: <owner/repo>#<num> ← #<b>(<상태>)`,
+#     날짜 게이트 탈락은 블로커 번호 자리에 날짜 — `blocked: <owner/repo>#<num> ← <YYYY-MM-DD>(날짜)`
+#     (형식 오류는 `← <원문>(날짜 형식 오류)` + `warn:` 한 줄),
 #     스캔 끝에 `blocked-summary: 막힘 N건 (사람 게이트 블로커 M건)`, 검색 창 경고는 `warn: `.
 #     본문 조회가 실패한 후보는 `막힘`(= OPEN 블로커 탈락) 이 아니라 `warn: ` 한 줄로
 #     말하고 그 후보만 이번 틱에서 빠진다(스캔 끝에 `warn: 본문 조회 실패 N건`) —
@@ -175,6 +180,8 @@ esac
 # stderr 에 적기 위한 것이라, 이것 때문에 gh 호출 수가 늘면 안 된다(틱 비용). 구분자는
 # 탭이다(GitHub 라벨명에는 탭이 없다).
 TAB=$(printf '\t')
+# 날짜 게이트(#676)의 "오늘" — Asia/Seoul 날짜. 테스트는 env 로 고정한다(loop-status.sh 와 같은 식).
+TODAY=${ISSUE_RUNNER_TODAY:-$(TZ=Asia/Seoul date +%F)}
 BLOCKER_Q='.state + "\t" + ([.labels[].name] | join(","))'
 
 # 블로커의 라벨 → 사람이 읽는 한 낱말 — **`loop-status.sh` 의 버킷 표시 이름과 같은 낱말**이다
@@ -369,6 +376,24 @@ while [ "$i" -lt "$count" ]; do
   # #M(예: 참조 PR)까지 블로커로 오인한다(#1457 실측: "Blocked by #1454 — ... #1446(...)"
   # 한 줄에서 #1446까지 집힘). -o 매치 자체는 "Blocked by #1454"로 끊겨 뒤쪽 무관
   # 언급을 애초에 안 본다.
+  # 날짜 게이트 (#676) — 본문 전용 줄 `Not before: YYYY-MM-DD`. 판정은 lib/loop.jq 한 자리
+  # (`not_before_of`·`not_before_blocks` — loop-status 의 `막힘` 칸도 같은 술어). 블로커 조회보다
+  # **먼저** 본다 — 날짜로 막히면 블로커가 풀렸든 말든 이번 틱엔 못 집으니 gh 호출을 아낀다.
+  # 형식 오류는 warn + 막힘(fail-closed). 사람 게이트가 아니라 `blocked_human` 에는 안 센다.
+  nb=$(printf '%s' "$body" | jq -R -s -r -L "$SCRIPT_DIR/lib" --arg today "$TODAY" 'include "loop";
+    not_before_of(.) | if not_before_blocks($today) | not then ""
+    elif .valid then "\(.date)(날짜)" else "\(.date)(날짜 형식 오류)" end') \
+    || nb="(날짜 판정 실패)"
+  if [ -n "$nb" ]; then
+    case "$nb" in
+      *"(날짜)") ;;
+      *) echo "warn: $repo#$num Not before 날짜 형식 오류(${nb%(*}) — 오타로 일찍 집히지 않게 막는다" >&2 ;;
+    esac
+    echo "blocked: $repo#$num ← $nb" >&2
+    blocked_n=$((blocked_n + 1))
+    continue
+  fi
+
   body_blockers=$(printf '%s' "$body" \
     | grep -oiE '^[[:space:]]*blocked[- ]by[[:space:]]+#[0-9]+' \
     | grep -oE '[0-9]+$' || true)

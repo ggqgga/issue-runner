@@ -58,7 +58,8 @@ closeout 세 SKILL(한/영)과 `references/worker-template.md` 는 아래 규약
 (#247·#379):
 
 - `warn: …` → Report 의 `warn` 줄에 **원문 그대로**.
-- `blocked: <repo>#<num> ← #<b>(<상태>)` → `막힘` 항목에 **원문 그대로**.
+- `blocked: <repo>#<num> ← #<b>(<상태>)` → `막힘` 항목에 **원문 그대로**. 날짜 게이트(#676)로 막힌 건은
+  블로커 번호 자리에 날짜 — `blocked: <repo>#<num> ← <YYYY-MM-DD>(날짜)` — 이고 역시 원문 그대로 옮긴다.
 - `blocked-summary:` 의 N → 한 줄 요약의 `막힘 N` 카운트. **0 이어도 적는다.**
 
 요약·번역·재분류하지 마라. 스크립트가 §2 의 채널을 이미 갈라 놓았으므로, 채널을 바꾸고 싶으면

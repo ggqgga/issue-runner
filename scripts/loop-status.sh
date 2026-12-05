@@ -100,6 +100,11 @@
 #                  표기: `#4986 ← #4985(needs-human)` · 둘 이상이면 번호 내림차순으로 잇는다
 #                  (`#4981 ← #4980(대기) #4965(issue-runner)`) · PR 이면 `#N ← PR #M`.
 #                  다른 레포 번호는 지원하지 않는다.
+#                  **날짜 게이트(#676)** — 본문 전용 줄 `Not before: YYYY-MM-DD` 가 오늘(Asia/Seoul,
+#                  테스트는 env `ISSUE_RUNNER_TODAY`)보다 뒤이거나 형식 오류면 블로커가 없어도 `막힘`.
+#                  블로커 번호 자리에 날짜 — `#60 ← 2026-12-18(날짜)` · `#63 ← 2026-13-01(날짜 형식 오류)` ·
+#                  블로커와 함께면 날짜 뒤에 잇는다. 판정은 lib/loop.jq `not_before_of`·`not_before_blocks`
+#                  (eligible-issues.sh 와 같은 술어 — 두 번째 계산기 없음). `--json` 항목엔 `not_before`.
 #   사다리 라벨이 2개 이상이면 **가장 뒤 단계**로 분류하고 warn `단계 라벨 중복`.
 #   위 어느 라벨도 없는 열린 이슈는 루프 밖 — 세지 않는다. `열림 N` = 1~10 버킷의 합이지
 #   레포의 열린 이슈 총수가 아니다(`막힘` 은 `대기` 에서 옮겨 온 것이라 합은 안 변한다).
@@ -485,6 +490,8 @@ now_epoch=$(date -u +%s 2>/dev/null)
 case "$now_epoch" in
   ""|*[!0-9]*) snapshot_abort "현재 시각 계산 실패 (date -u +%s)" ;;
 esac
+# 날짜 게이트(#676)의 "오늘" — eligible-issues.sh 와 같은 식(Asia/Seoul · 테스트는 env 로 고정).
+today=${ISSUE_RUNNER_TODAY:-$(TZ=Asia/Seoul date +%F)}
 
 # ── 스코프 확정 ────────────────────────────────────────────────────────────
 if [ "${#repos[@]}" -eq 0 ]; then
@@ -759,6 +766,7 @@ def prio_of($l):
     number, title, createdAt,
     ln: [.labels[].name],
     blk: blockers_of(.body; [.labels[].name]),
+    nb: (not_before_of(.body) | if not_before_blocks($today) then . else null end),
     epic: epic_of(.body),
     prio: prio_of([.labels[].name]),
     lanereason: lane_reason_of(.body)
@@ -795,7 +803,7 @@ def prio_of($l):
        | if ($onums | index($b)) != null then {n: $b, state: "OPEN"}
          elif ($prnums | index($b)) != null then {n: $b, state: "OPEN PR"}
          else empty end]})
-   | map(if (.bucket == "waiting" or .bucket == "redispatch_wait") and ((.openblk | length) > 0)
+   | map(if (.bucket == "waiting" or .bucket == "redispatch_wait") and (((.openblk | length) > 0) or .nb != null)
          then .bucket = "blocked" else . end)) as $iss
 # ── 에픽 절 (#260) — 열린 leaf(.bucket 은 위에서 이미 확정) + 닫힌 leaf($cls) 를 에픽 번호로
 # 묶는다. 10버킷을 7칸으로 접는다: claimed/verify/verifying/ready/harvesting → `progress`(사람용 `진행`),
@@ -946,8 +954,12 @@ def loop_lane: (.headRefName | test("^agent/issue-")) and (has(.ln; "full-cycle"
       # 라벨과 blockers 는 **같은 목록**(openblk)에서 나온다 — 따로 적으면 드리프트한다.
       blocked:     bucket("blocked";     . as $i
                      | (item($i; "#\($i.number) ← "
-                                 + ($i.openblk | map(blk_label(.)) | join(" ")))
-                        + {blockers: ($i.openblk
+                                 + ((if $i.nb == null then []
+                                     elif $i.nb.valid then ["\($i.nb.date)(날짜)"]
+                                     else ["\($i.nb.date)(날짜 형식 오류)"] end)
+                                    + ($i.openblk | map(blk_label(.))) | join(" ")))
+                        + {not_before: $i.nb,
+                           blockers: ($i.openblk
                             | map({n, state,
                                    bucket: (if .state == "OPEN PR" then null
                                             else blocker_bucket(.n) end)}))})),
@@ -1496,6 +1508,7 @@ for repo in "${repos[@]}"; do
       --argjson prs_closed "$prs_closed_json" \
       --argjson cutoff "$cutoff" \
       --argjson now "$now_epoch" \
+      --arg today "$today" \
       --argjson grace "$grace_min" \
       --argjson ahead "$ahead" \
       --argjson noteless "$1" \

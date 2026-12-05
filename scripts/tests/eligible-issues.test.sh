@@ -956,5 +956,35 @@ no_line "⑫-e 상한과 같은 후보 수에 임박 warn 이 켜지지 않는�
 no_line "⑫-e 절단도 아니다(1 > 1 이 아니다)" "$ERR" "검색 창 절단"
 ck "⑫-e 후보는 그대로 낸다" "$(jq -c '[.[].number]' "$OUT")" '[164]'
 
+# ── Ⓓ (#676) 날짜 게이트 — 본문 전용 줄 `Not before: YYYY-MM-DD` ────────────────
+# 오늘은 env `ISSUE_RUNNER_TODAY` 로 고정한다(운영은 `TZ=Asia/Seoul date +%F`).
+#   #30 미래(+ 블로커 #922 — 날짜가 먼저 막아 조회하지 않는다) → 막힘 `← 2026-12-18(날짜)` · #31 오늘 → 집힘 · #32 과거 → 집힘
+#   #33 형식 오류(존재하지 않는 날짜) → warn + 막힘 · #34 산문 속 언급 → 게이트 아님
+#   #35 날짜는 지났지만 OPEN `Blocked by` → 블로커로 막힘(둘 다 풀려야 집는다)
+#   #36 CRLF 본문의 오늘 날짜 → 집힘(`\r` 이 형식 오류로 읽히면 영영 막힌다)
+fx=$(mkfx nb 7)
+add_issue "$fx" 30 '["agent-ready"]' '미래 날짜' '배경
+Not before: 2026-12-18
+Blocked by #922'
+add_issue "$fx" 31 '["agent-ready"]' '오늘 날짜' '  not before: 2026-12-05' '2026-01-01T00:00:31Z'
+add_issue "$fx" 32 '["agent-ready"]' '지난 날짜' 'NOT BEFORE: 2026-11-30' '2026-01-01T00:00:32Z'
+add_issue "$fx" 33 '["agent-ready"]' '없는 날짜' 'Not before: 2026-02-30'
+add_issue "$fx" 34 '["agent-ready"]' '산문 속 언급' '이 건은 not before: 2026-12-18 이라고 산문에 적혀 있다' '2026-01-01T00:00:34Z'
+add_issue "$fx" 35 '["agent-ready"]' '날짜는 풀렸지만 블로커' 'Not before: 2026-12-01
+Blocked by #920'
+add_issue "$fx" 36 '["agent-ready"]' 'CRLF 본문' "$(printf 'Not before: 2026-12-05\r\nBlocked by #921\r')" '2026-01-01T00:00:36Z'
+add_blocker "$fx" 920 OPEN '["agent-ready"]'
+add_blocker "$fx" 921 CLOSED '[]'
+run_sut "$fx" ISSUE_RUNNER_TODAY=2026-12-05
+ck "Ⓓ exit 0" "$RC" "0"
+ck "Ⓓ 오늘·과거·산문·CRLF 만 후보로 남는다" "$(jq -c '[.[].number]' "$OUT")" '[31,32,34,36]'
+has_line "Ⓓ 미래 날짜는 막힘 줄에 날짜를 싣는다" "$ERR" "blocked: owner/repo#30 ← 2026-12-18(날짜)"
+has_line "Ⓓ 형식 오류는 warn" "$ERR" "warn: owner/repo#33 Not before 날짜 형식 오류(2026-02-30) — 오타로 일찍 집히지 않게 막는다"
+has_line "Ⓓ 형식 오류도 막힘으로 센다" "$ERR" "blocked: owner/repo#33 ← 2026-02-30(날짜 형식 오류)"
+has_line "Ⓓ 날짜가 풀려도 OPEN 블로커는 막는다" "$ERR" "blocked: owner/repo#35 ← #920(대기)"
+has_line "Ⓓ 요약 — 날짜 막힘은 사람 게이트가 아니다" "$ERR" "blocked-summary: 막힘 3건 (사람 게이트 블로커 0건)"
+no_line "Ⓓ 산문 속 언급은 게이트가 아니다" "$ERR" "#34 ← "
+ck "Ⓓ 날짜로 막힌 이슈는 블로커를 조회하지 않는다" "$(count_of "$LOG" 'blocker ')" "2"
+
 echo "eligible-issues.test: pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -158,3 +158,24 @@ def linked_issue(head; refs):
   | if $hn != null and (($r | index($hn)) != null) then $hn
     elif ($r | length) == 1 then $r[0]
     else null end;
+
+# ── 날짜 게이트 `Not before: YYYY-MM-DD` (#676) ─────────────────────────────
+# 본문 **전용 줄**(줄 시작 · 앞 공백 허용 · 대소문자 무시)의 **첫 매치 하나**. 산문 속 언급은
+# 줄 시작이 아니라 안 잡힌다(`Blocked by` 줄과 같은 규율). 소비처는 둘 — eligible-issues.sh
+# (디스패치 게이트)와 loop-status.sh(`막힘` 칸) — 이고 판정은 여기 한 자리다.
+# 줄은 넓게 잡고 값은 좁게 본다: 값이 `YYYY-MM-DD` 꼴이 아니거나 없는 날짜(`2026-02-30`)면
+# `valid: false` — 소비처가 **막는다**(오타로 일찍 집히지 않게). 줄 끝 `\r`(CRLF 본문)·공백은
+# 값에서 벗긴다(안 벗기면 멀쩡한 날짜가 형식 오류로 영영 막힌다).
+# 출력: 줄이 없으면 null, 있으면 {date: <원문 값>, valid: <bool>}.
+def not_before_of($body):
+  [($body // "") | split("\n")[]
+     | capture("^[[:space:]]*not[[:space:]]+before:(?<v>.*)$"; "i") | .v
+     | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "")]
+  | if length == 0 then null
+    else .[0] as $v
+      | {date: $v,
+         valid: (($v | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+                 and ((try ($v | strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch "") == $v))}
+    end;
+# 이 틱에서 막는가 — 형식 오류이거나 오늘(`YYYY-MM-DD`, Asia/Seoul) < 그 날짜. 그날 당일부터 집는다.
+def not_before_blocks($today): . != null and ((.valid | not) or ($today < .date));

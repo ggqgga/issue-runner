@@ -63,6 +63,19 @@ context — the issue body is the only spec.
    within the epic" as a `Blocked by`: dispatch is **oldest-first (FIFO)** inside one
    P and the epic plays no part in ordering (#401 retired finish-first). If the order
    really matters it is a dependency, so `Blocked by` is right; otherwise claim none.
+
+   **Timing line `Not before: YYYY-MM-DD`** (#676): "don't do this before that date" is
+   not a dependency but a **timing condition** (a check after an observation window ends,
+   cleanup after watching another side's deploy for a few days). Use it only when the
+   condition is purely about time: put a **dedicated line** `Not before: 2026-12-18` in
+   the body — same shape as `Blocked by #N` (line-anchored, one per issue,
+   case-insensitive; a mention in prose is not read). The dispatcher does not pick the
+   issue while **today in Asia/Seoul** is before that date, and picks it from that day
+   on — so `agent-ready` can go on now (nobody has to remember the day). While gated it
+   shows in the dashboard `막힘` (blocked) row as `#N ← 2026-12-18(날짜)`. A malformed
+   date (including one that does not exist) **blocks**, so a typo cannot release it
+   early. A predecessor issue still goes on its own `Blocked by` line — with both, both
+   must clear.
 5. **Hierarchy**: if it is an epic (parent), split it into sub-issues and attach
    agent-ready **only to leaves**. Never attach it to the epic itself.
 6. **Priority**: attach exactly **one** P0/P1 label (without one it lands in the same
