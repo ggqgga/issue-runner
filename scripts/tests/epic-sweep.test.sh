@@ -39,6 +39,7 @@
 #      (fail-closed), 상한은 warn + 보류. `--dry-run` 도 같은 note 를 낸다(#328 이 dry-run 출력으로 판정한다).
 #   ⑬ (#677) ⓐ 가 세기 직전, 같은 레포 `#N` 만 가리키는 미체크 줄은 그 번호가 전부 끝났으면 `[x]` 로
 #      바꾼다(본문 갱신 · note). 산문·다른 레포 참조 줄은 그대로라 ⓐ 가 계속 막는다.
+#      (#680) `foo#12`·`#12abc` 는 참조가 아니고, 코드펜스 안 줄은 대상이 아니다.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -963,6 +964,23 @@ epics "$(epic_body $'- [ ] #101 첫 작업')"
 search "$(jq -n --argjson a "$(leaf 101 100 closed)" --argjson b "$(leaf 102 100 open)" '[$a,$b]')"
 run
 check "⑬-g 열린 leaf → 조회·갱신 0" "$([ "$(ref_lookups)" = 0 ] && [ "$(count_cmd 'issue edit')" = 0 ] && echo ok || echo no)"
+
+# ⓗ (#680) `#` 앞뒤가 단어 문자인 `foo#12`·`#12abc` 는 같은 레포 참조가 아니다 — 조회·갱신 0
+reset
+epics "$(epic_body $'- [ ] foo#12 와 #12abc')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"12":$a}')"
+run
+check "⑬-h foo#12·#12abc → 조회 0 · 갱신 0" "$([ "$(ref_lookups)" = 0 ] && [ "$(count_cmd 'issue edit')" = 0 ] && echo ok || echo no)"
+
+# ⓘ (#680) 코드펜스 안 예시 줄은 자동 체크 대상이 아니다 — 펜스가 닫힌 뒤 줄만 체크
+reset
+epics "$(epic_body $'```\n- [ ] #101 예시\n```\n- [ ] #102 작업\n')"
+search "$(two_leaves)"
+refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a,"102":$a}')"
+run
+check "⑬-i 펜스 안 #101 은 조회·갱신 0 · 펜스 뒤 #102 만 체크" \
+  "$([ "$(edited_is $'```\n- [ ] #101 예시\n```\n- [x] #102 작업\n')" = ok ] && [ "$(ref_lookups)" = 1 ] && echo ok || echo no)"
 
 echo "epic-sweep: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

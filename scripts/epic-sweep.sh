@@ -44,6 +44,7 @@
 #      끝났으면**(이슈 closed·not_planned 아님 / PR merged — REST `repos/<repo>/issues/<N>`, 서로 다른
 #      번호마다 1회, 404 는 안 끝남) `[ ]` → `[x]` 로 바꿔 본문을 한 번에 갱신하고 note
 #      `완료 기준 자동 체크 K개(#a,…)` 를 낸 뒤 **갱신된 본문**으로 센다. 산문 완료 기준은 그대로 막는다.
+#      코드펜스(```) 안 줄과 `foo#12`·`#12abc` 꼴은 대상이 아니다(#680 — 쓰기 방향이라 좁게).
 #      조회·갱신 실패는 warn + rc 1 · 닫지 않음. dry-run 은 쓰지 않고 체크했다고 가정한 본문으로 판정한다.
 #      대상 줄이 없으면(미체크 없음 포함) 호출 0 — leaf 가 열린 에픽은 여기까지 오지 않는다.
 #      ⓑ 가 막아도 이미 친 체크는 사실이라 되돌리지 않는다.
@@ -304,10 +305,18 @@ JQ_EPIC_OF='def epic_of($body):
    | if length > 0 then (.[0] | tonumber) else null end);'
 
 # 완료 기준 자동 체크(#677)의 줄 술어 — ⓐ 의 미체크 정규식과 **같은** 체크 줄 중, 다른 레포 참조
-# (`owner/repo#N`)가 없고 같은 레포 참조 `#N`(앞뒤가 숫자 아님)이 하나 이상인 줄. 반환은 그 번호들.
+# (`owner/repo#N`)가 없고 같은 레포 참조 `#N`(앞이 단어 문자·`/` 아님, 뒤가 단어 문자 아님 — `foo#12`·
+# `#12abc` 는 참조가 아니다, #680)이 하나 이상인 줄. 반환은 그 번호들.
+# `ref_rows` 는 본문을 줄마다 {l: 줄, r: 번호들} 로 낸다 — 코드펜스(```) 안 줄은 r 이 빈 배열(문서 예시
+# 줄을 고치지 않는다, #680). 쓰기 방향이라 좁게 본다 — ⓐ 의 세기(안 닫는 쪽)는 펜스를 걷어내지 않는다.
 JQ_REF_LINE='def unchecked_line: test("^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\\[ \\]");
   def line_refs: if unchecked_line and (test("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+") | not)
-    then [match("(?<![0-9])#(?<n>[0-9]+)"; "g").captures[0].string | tonumber] else [] end;'
+    then [match("(?<![0-9A-Za-z_/])#(?<n>[0-9]+)(?![0-9A-Za-z_])"; "g").captures[0].string | tonumber]
+    else [] end;
+  def ref_rows: reduce ((.body // "") | split("\n")[]) as $l ({f: false, o: []};
+    if ($l | test("^[[:space:]]*```")) then .f = (.f | not) | .o += [{l: $l, r: []}]
+    elif .f then .o += [{l: $l, r: []}]
+    else .o += [{l: $l, r: ($l | line_refs)}] end) | .o;'
 
 # 완료 기준 자동 체크 (#677) — 미체크 체크 줄 중 `#N` 이 **전부 끝난** 줄을 `[x]` 로 바꾼다.
 # 끝남 = REST `repos/<repo>/issues/<N>` 이 이슈면 closed·state_reason≠not_planned, PR 이면 merged_at≠null.
@@ -318,7 +327,7 @@ JQ_REF_LINE='def unchecked_line: test("^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]
 autocheck_refs() {  # autocheck_refs <repo> <num> — 전역 row 를 읽고 고친다
   local repo="$1" num="$2" nums n res verdict done_json="" upd k txt
   if ! nums=$(printf '%s' "$row" | jq -r "$JQ_REF_LINE"'
-        [(.body // "") | split("\n")[] | line_refs[]] | unique | .[]' 2>/dev/null); then
+        [ref_rows[].r[]] | unique | .[]' 2>/dev/null); then
     emit_warn "$repo" "$num" "에픽 본문 파싱 실패(참조 줄) — 완료 기준 자동 체크를 몰라 닫지 않는다"
     rc=1
     return 1
@@ -346,11 +355,11 @@ autocheck_refs() {  # autocheck_refs <repo> <num> — 전역 row 를 읽고 고�
   done
   # 바꾼 줄 수 · 바뀐 줄의 번호 · 새 본문. 바뀐 줄 외의 바이트는 split/join 으로 그대로 둔다.
   if ! upd=$(printf '%s' "$row" | jq -c --argjson d "[$done_json]" "$JQ_REF_LINE"'
-        [(.body // "") | split("\n")[]
-          | line_refs as $r
+        [ref_rows[]
+          | .r as $r
           | if ($r | length) > 0 and all($r[]; . as $x | $d | index($x) != null)
-            then {l: sub("^(?<p>[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+)\\[ \\]"; "\(.p)[x]"), r: $r, c: true}
-            else {l: ., r: [], c: false} end] as $ls
+            then {l: (.l | sub("^(?<p>[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+)\\[ \\]"; "\(.p)[x]")), r: $r, c: true}
+            else {l: .l, r: [], c: false} end] as $ls
         | {k: ([$ls[] | select(.c)] | length), refs: ([$ls[].r[]] | unique),
            body: ([$ls[].l] | join("\n"))}' 2>/dev/null) \
      || ! k=$(printf '%s' "$upd" | jq -r '.k' 2>/dev/null) || ! _json_int "$k"; then
