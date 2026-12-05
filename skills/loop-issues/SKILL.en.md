@@ -69,7 +69,7 @@ context — the issue body is the only spec.
    cleanup after watching another side's deploy for a few days). Use it only when the
    condition is purely about time: put a **dedicated line** `Not before: 2026-12-18` in
    the body — same shape as `Blocked by #N` (line-anchored, one per issue,
-   case-insensitive; a mention in prose is not read). The dispatcher does not pick the
+   case-insensitive; a mention in prose is not read; the date alone — trailing text makes it malformed). The dispatcher does not pick the
    issue while **today in Asia/Seoul** is before that date, and picks it from that day
    on — so `agent-ready` can go on now (nobody has to remember the day). While gated it
    shows in the dashboard `막힘` (blocked) row as `#N ← 2026-12-18(날짜)`. A malformed

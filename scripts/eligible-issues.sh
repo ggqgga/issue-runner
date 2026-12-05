@@ -380,10 +380,13 @@ while [ "$i" -lt "$count" ]; do
   # (`not_before_of`·`not_before_blocks` — loop-status 의 `막힘` 칸도 같은 술어). 블로커 조회보다
   # **먼저** 본다 — 날짜로 막히면 블로커가 풀렸든 말든 이번 틱엔 못 집으니 gh 호출을 아낀다.
   # 형식 오류는 warn + 막힘(fail-closed). 사람 게이트가 아니라 `blocked_human` 에는 안 센다.
-  nb=$(printf '%s' "$body" | jq -R -s -r -L "$SCRIPT_DIR/lib" --arg today "$TODAY" 'include "loop";
+  # 판정 자체가 실패하면(jq·lib 로드) 형식 오류로 뭉개지 않고 원인을 말한 뒤 이번 틱 후보에서만 뺀다.
+  if ! nb=$(printf '%s' "$body" | jq -R -s -r -L "$SCRIPT_DIR/lib" --arg today "$TODAY" 'include "loop";
     not_before_of(.) | if not_before_blocks($today) | not then ""
-    elif .valid then "\(.date)(날짜)" else "\(.date)(날짜 형식 오류)" end') \
-    || nb="(날짜 판정 실패)"
+    elif .valid then "\(.date)(날짜)" else "\(.date)(날짜 형식 오류)" end' 2>&1); then
+    echo "warn: $repo#$num Not before 판정 실패(jq) — 이번 틱 후보에서 제외(다음 틱 재시도): $(printf '%s' "$nb" | tr '\n' ' ')" >&2
+    continue
+  fi
   if [ -n "$nb" ]; then
     case "$nb" in
       *"(날짜)") ;;
