@@ -311,7 +311,7 @@ JQ_REF_LINE='def unchecked_line: test("^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]
 
 # 완료 기준 자동 체크 (#677) — 미체크 체크 줄 중 `#N` 이 **전부 끝난** 줄을 `[x]` 로 바꾼다.
 # 끝남 = REST `repos/<repo>/issues/<N>` 이 이슈면 closed·state_reason≠not_planned, PR 이면 merged_at≠null.
-# 404(없는 번호)는 끝나지 않음 — 실패가 아니다. 번호는 에픽당 서로 다른 것마다 1회 조회한다.
+# 404·410(없는·삭제된 번호)은 끝나지 않음 — 실패가 아니다. 번호는 에픽당 서로 다른 것마다 1회 조회한다.
 # 반환: 0 = 계속(바꿀 줄 없음 또는 갱신/예정 note 냄 — `row` 의 본문은 체크한 판본) · 1 = 이 에픽 중단
 # (조회·파싱·갱신 실패 — warn + rc 1 을 이미 냈다). dry-run 은 쓰지 않고 체크했다고 가정한 본문으로 잇는다.
 # 산문형 완료 기준은 대상이 아니다 — ⓐ 가 계속 막는다(#343 BoDAC #2 사례).
@@ -326,8 +326,8 @@ autocheck_refs() {  # autocheck_refs <repo> <num> — 전역 row 를 읽고 고�
   [ -n "$nums" ] || return 0   # 대상 줄 없음 — 조회 0
   for n in $nums; do
     if ! res=$(gh api "repos/$repo/issues/$n" 2>"$tmp/ref.err"); then
-      if grep -q 'HTTP 404' "$tmp/ref.err"; then
-        continue   # 없는 번호 — 끝나지 않음
+      if grep -qE 'HTTP (404|410)' "$tmp/ref.err"; then
+        continue   # 없는·삭제된 번호 — 끝나지 않음(410 을 실패로 치면 매 틱 warn 이 영구 반복된다)
       fi
       emit_warn "$repo" "$num" "완료 기준 참조 #$n 조회 실패 — 닫지 않는다(다음 틱 재시도)"
       rc=1

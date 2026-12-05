@@ -876,16 +876,17 @@ iss() { jq -n --arg s "$1" --arg r "${2:-}" '{state:$s, state_reason:(if $r == "
 prr() { jq -n --arg m "${1:-}" '{state:"closed", state_reason:null,
   pull_request:{merged_at:(if $m == "" then null else $m end)}}'; }
 ref_lookups() { local n; n=$(grep -cE '^api repos/owner/repo/issues/[0-9]+$' "$tmp/gh.log") || n=0; printf '%s' "${n:-0}"; }
-edited_is() { if [ "$(cat "$tmp/edited" 2>/dev/null)" = "$1" ]; then echo ok; else echo no; fi; }
+# 바이트 비교 — `$(cat)` 은 끝 개행을 깎아 `--body-file` 의 존재 이유(끝 개행 보존)를 못 문다
+edited_is() { if printf '%s' "$1" | cmp -s - "$tmp/edited"; then echo ok; else echo no; fi; }
 note_has() { if ev note | jq -r '.why' | grep -qxF "$1"; then echo ok; else echo no; fi; }
 
 # ⓐ 유일한 미체크 줄이 완료로 닫힌 #101 → 본문 갱신 + 닫힘
 reset
-epics "$(epic_body $'## 완료 기준\n- [x] 설계\n- [ ] #101 첫 작업')"
+epics "$(epic_body $'## 완료 기준\n- [x] 설계\n- [ ] #101 첫 작업\n')"
 search "$(two_leaves)"
 refs "$(jq -n --argjson a "$(iss closed completed)" '{"101":$a}')"
 run
-check "⑬-a 본문이 - [x] #101 로 갱신(나머지 바이트 보존)" "$(edited_is $'## 완료 기준\n- [x] 설계\n- [x] #101 첫 작업')"
+check "⑬-a 본문이 - [x] #101 로 갱신(나머지 바이트·끝 개행 보존)" "$(edited_is $'## 완료 기준\n- [x] 설계\n- [x] #101 첫 작업\n')"
 check "⑬-a closed" "$(has_ev closed)"
 check "⑬-a note 자동 체크 1개(#101)" "$(note_has '완료 기준 자동 체크 1개(#101)')"
 check "⑬-a rc 0" "$([ "$RC" = 0 ] && echo ok || echo no)"
