@@ -24,7 +24,8 @@
 #   note   — **아무것도 안 건드린** 정보 줄. 조치할 것이 없는 정상 상태다
 #            (leaf 0 = 옛 에픽 · deploy-wait 에픽 · leaf 의 배포 대기 이슈 열림 · 완료 기준
 #            미체크 — 아래 "두 겹 가드"). warn 의 정의를 "루프가 교정 가능한 불변식 위반" 으로
-#            좁힌 #188 의 선을 그대로 따른다.
+#            좁힌 #188 의 선을 그대로 따른다. 예외 하나: `완료 기준 자동 체크 K개(#a,…)` 는 본문을
+#            **고친 뒤** 내는 정보 줄이다(아래 ⓐ — 조치할 것은 없다). dry-run 은 `… 자동 체크 예정 K개(…)`.
 #   warn   — 판정을 **보류**했거나(조회 상한) 실패했다(조회·쓰기). 어느 쪽이든 쓰기는 0 이거나
 #            중간에 멈췄고, 다음 틱이 다시 본다.
 #   `--dry-run` 이면 세 이벤트 모두에 `"dry_run":true` 가 붙는다(쓰기 0).
@@ -38,6 +39,14 @@
 #      leaf 만으로 끝나지 않는다(BoDAC #2: 완료 기준 5개 전부 `[ ]` 인데 leaf 로 언급된 옛
 #      스파이크 하나가 CLOSED 라 닫힐 뻔했다). 체크박스가 없는 에픽은 이 겹을 그냥 지난다.
 #      호출이 없는 판정이라 **먼저** 본다(다음 겹의 검색 1회를 아낀다).
+#      세기 **직전에** 기계가 확인할 수 있는 줄은 체크한다(#677, `autocheck_refs`): 미체크 줄 중
+#      다른 레포 참조(`owner/repo#N`)가 없고 같은 레포 `#N` 이 하나 이상인 줄은, 그 번호가 **전부
+#      끝났으면**(이슈 closed·not_planned 아님 / PR merged — REST `repos/<repo>/issues/<N>`, 서로 다른
+#      번호마다 1회, 404 는 안 끝남) `[ ]` → `[x]` 로 바꿔 본문을 한 번에 갱신하고 note
+#      `완료 기준 자동 체크 K개(#a,…)` 를 낸 뒤 **갱신된 본문**으로 센다. 산문 완료 기준은 그대로 막는다.
+#      조회·갱신 실패는 warn + rc 1 · 닫지 않음. dry-run 은 쓰지 않고 체크했다고 가정한 본문으로 판정한다.
+#      대상 줄이 없으면(미체크 없음 포함) 호출 0 — leaf 가 열린 에픽은 여기까지 오지 않는다.
+#      ⓑ 가 막아도 이미 친 체크는 사실이라 되돌리지 않는다.
 #   ⓑ **leaf 의 하류 배포 대기 이슈가 열려 있다** — leaf 가 닫혔어도 그 PR 이 프로덕션에 안
 #      올라갔으면 에픽은 끝난 게 아니다(BoDAT #4964: leaf 3건 전부 CLOSED, 배포 대기 3건 전부
 #      열림). 에픽당 `gh issue list --state open`(core API — 검색이 아니라 색인 지연이 없다)
@@ -294,6 +303,82 @@ JQ_EPIC_OF='def epic_of($body):
       | capture("^[[:space:]]*epic[[:space:]]+#(?<n>[0-9]+)[[:space:]]*$"; "i") | .n]
    | if length > 0 then (.[0] | tonumber) else null end);'
 
+# 완료 기준 자동 체크(#677)의 줄 술어 — ⓐ 의 미체크 정규식과 **같은** 체크 줄 중, 다른 레포 참조
+# (`owner/repo#N`)가 없고 같은 레포 참조 `#N`(앞뒤가 숫자 아님)이 하나 이상인 줄. 반환은 그 번호들.
+JQ_REF_LINE='def unchecked_line: test("^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\\[ \\]");
+  def line_refs: if unchecked_line and (test("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+") | not)
+    then [match("(?<![0-9])#(?<n>[0-9]+)"; "g").captures[0].string | tonumber] else [] end;'
+
+# 완료 기준 자동 체크 (#677) — 미체크 체크 줄 중 `#N` 이 **전부 끝난** 줄을 `[x]` 로 바꾼다.
+# 끝남 = REST `repos/<repo>/issues/<N>` 이 이슈면 closed·state_reason≠not_planned, PR 이면 merged_at≠null.
+# 404(없는 번호)는 끝나지 않음 — 실패가 아니다. 번호는 에픽당 서로 다른 것마다 1회 조회한다.
+# 반환: 0 = 계속(바꿀 줄 없음 또는 갱신/예정 note 냄 — `row` 의 본문은 체크한 판본) · 1 = 이 에픽 중단
+# (조회·파싱·갱신 실패 — warn + rc 1 을 이미 냈다). dry-run 은 쓰지 않고 체크했다고 가정한 본문으로 잇는다.
+# 산문형 완료 기준은 대상이 아니다 — ⓐ 가 계속 막는다(#343 BoDAC #2 사례).
+autocheck_refs() {  # autocheck_refs <repo> <num> — 전역 row 를 읽고 고친다
+  local repo="$1" num="$2" nums n res verdict done_json="" upd k txt
+  if ! nums=$(printf '%s' "$row" | jq -r "$JQ_REF_LINE"'
+        [(.body // "") | split("\n")[] | line_refs[]] | unique | .[]' 2>/dev/null); then
+    emit_warn "$repo" "$num" "에픽 본문 파싱 실패(참조 줄) — 완료 기준 자동 체크를 몰라 닫지 않는다"
+    rc=1
+    return 1
+  fi
+  [ -n "$nums" ] || return 0   # 대상 줄 없음 — 조회 0
+  for n in $nums; do
+    if ! res=$(gh api "repos/$repo/issues/$n" 2>"$tmp/ref.err"); then
+      if grep -q 'HTTP 404' "$tmp/ref.err"; then
+        continue   # 없는 번호 — 끝나지 않음
+      fi
+      emit_warn "$repo" "$num" "완료 기준 참조 #$n 조회 실패 — 닫지 않는다(다음 틱 재시도)"
+      rc=1
+      return 1
+    fi
+    if ! verdict=$(printf '%s' "$res" | jq -er '
+          if type != "object" then error("not object")
+          elif (.pull_request | type) == "object" then (if .pull_request.merged_at != null then "done" else "no" end)
+          elif .state == "closed" and .state_reason != "not_planned" then "done"
+          else "no" end' 2>/dev/null); then
+      emit_warn "$repo" "$num" "완료 기준 참조 #$n 응답 파싱 실패 — 닫지 않는다"
+      rc=1
+      return 1
+    fi
+    [ "$verdict" = done ] && done_json="${done_json:+$done_json,}$n"
+  done
+  # 바꾼 줄 수 · 바뀐 줄의 번호 · 새 본문. 바뀐 줄 외의 바이트는 split/join 으로 그대로 둔다.
+  if ! upd=$(printf '%s' "$row" | jq -c --argjson d "[$done_json]" "$JQ_REF_LINE"'
+        [(.body // "") | split("\n")[]
+          | line_refs as $r
+          | if ($r | length) > 0 and all($r[]; . as $x | $d | index($x) != null)
+            then {l: sub("^(?<p>[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+)\\[ \\]"; "\(.p)[x]"), r: $r, c: true}
+            else {l: ., r: [], c: false} end] as $ls
+        | {k: ([$ls[] | select(.c)] | length), refs: ([$ls[].r[]] | unique),
+           body: ([$ls[].l] | join("\n"))}' 2>/dev/null) \
+     || ! k=$(printf '%s' "$upd" | jq -r '.k' 2>/dev/null) || ! _json_int "$k"; then
+    emit_warn "$repo" "$num" "완료 기준 자동 체크 본문 생성 실패 — 닫지 않는다"
+    rc=1
+    return 1
+  fi
+  [ "$k" -gt 0 ] || return 0
+  txt="${k}개($(printf '%s' "$upd" | jq -r '.refs | map("#" + tostring) | join(",")'))"
+  if [ "$dry_run" = 1 ]; then
+    emit_note "$repo" "$num" "완료 기준 자동 체크 예정 $txt"
+  else
+    # `--body-file` 로 쓴다 — `--body "$(…)"` 는 명령 치환이 끝 개행을 깎아 바뀐 줄 밖의 바이트가 변한다.
+    if ! printf '%s' "$upd" | jq -j '.body' > "$tmp/body.$num" 2>/dev/null || [ ! -s "$tmp/body.$num" ]; then
+      emit_warn "$repo" "$num" "완료 기준 자동 체크 본문 파일 생성 실패 — 닫지 않는다"
+      rc=1
+      return 1
+    fi
+    if ! gh issue edit "$num" --repo "$repo" --body-file "$tmp/body.$num" >/dev/null 2>&1; then
+      emit_warn "$repo" "$num" "완료 기준 자동 체크 본문 갱신 실패 — 닫지 않는다(다음 틱 재시도)"
+      rc=1
+      return 1
+    fi
+    emit_note "$repo" "$num" "완료 기준 자동 체크 $txt"
+  fi
+  row=$(printf '%s' "$row" | jq -c --argjson u "$upd" '.body = $u.body')
+}
+
 rc=0
 
 # ── 에픽 1건 처리 ──────────────────────────────────────────────────────────
@@ -382,6 +467,10 @@ EOF
   if [ "${open_n:-0}" -gt 0 ]; then
     return 0   # 열린 leaf 가 있다 — 아무것도 안 한다(조용히)
   fi
+
+  # ── 완료 기준 자동 체크 (#677) — ⓐ 가 세기 **직전**, `#N` 참조 줄만 ─────────
+  # 실패·보류면 이 에픽은 여기서 끝난다(쓰기·닫기 없음). 성공하면 `row` 의 본문이 갱신본으로 바뀐다.
+  autocheck_refs "$repo" "$num" || return 0
 
   # ── 두 겹 가드 ⓐ — 에픽 본문의 미체크 체크박스 (#343, 호출 없음) ──────────
   # 마크다운 task list: 불릿(`-`·`*`·`+`) 또는 번호(`1.`·`1)`) 뒤 `[ ]`. 들여쓴 하위 항목도
