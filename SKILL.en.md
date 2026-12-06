@@ -22,11 +22,18 @@ maintenance must come before new work).
 > What fail-closed means (§1) · the warn·note·blocked channel boundary (§2) · relaying script stderr into ④ Report
 > (§3) · the sentinel marker (§4) · the dedicated `Closes #N` line (§5) · repo short names (§6) · the pipeline
 > snapshot discipline (§7) · the missing-label fallback (§8) · verification-ladder rungs (§9) · the surface-correction
-> criterion (§10) — the prose below points at those sections instead of restating them.
+> criterion (§10) · cross-session signals (§11) — the prose below points at those sections instead of restating them.
 >
 > **Why each rule exists (history, field measurements, rejected alternatives) lives in
 > `references/issue-runner-rationale.md`** (#454, Korean only). The `(rationale §N)` markers below point at its
 > sections — a tick never needs to read that file.
+
+**Cross-session signals** (contract and failure handling: `references/loop-conventions.md` §11).
+- **On receiving a signal**: when a message starting with `신호:` arrives, run one tick of this skill now. If it arrives
+  mid-tick, finish that tick and run once more only if the candidates were not re-read after the signal time.
+- **Signals you send**: when a worker's completion report says it handed its PR over to `flow:verify`, immediately send
+  `verify-runner` `신호: <repo> PR #<M> 열림 · HH:MM:SS`. Not when the report says transition failed / `BLOCKED`.
+- On the **first tick**, check names with `ListAgents`.
 
 ## Constants
 
@@ -455,7 +462,7 @@ A `harvesting` event = closeout is in progress → **leave it alone** (no repair
 
 ## ④ Report
 
-One-line summary: `reconciled N · maintained N · new N · resumed N · escalated N · blocked N · waiting(human review) N · warn N`
+First line: why you woke (`references/loop-conventions.md` §11 — even on a quiet tick). One-line summary: `reconciled N · maintained N · new N · resumed N · escalated N · blocked N · waiting(human review) N · warn N`
 (`resumed`/`escalated` are the counts of ①'s resume-sweep `resumed`/`escalated` events — each
 item carries the event's `reason` (`ladder`|`conflict`, #345);
 `blocked` is the count from the ③-2 eligible scan's `blocked-summary:` — candidates dropped
@@ -484,7 +491,7 @@ state **"soft budget exceeded — recommend escalating to needs-human"** on that
 If every count is 0, output the single line "quiet" — `blocked N` is one of those counts (rationale §15).
 
 **Pipeline snapshot (required every tick).** After the lines above, run
-`$SCRIPTS/loop-status.sh --post issue-runner --delta "<this tick's one-line summary>"` and paste its
+`$SCRIPTS/loop-status.sh --post issue-runner --delta "<why you woke> · <this tick's one-line summary>"` and paste its
 output verbatim — the pasting discipline (no `cd` · even on a quiet tick) and the exit 1·64 handling
 are per `references/loop-conventions.md` §7.
 Even on a quiet tick, **run the eligible scan of ③ Dispatch (eligible-issues.sh) every tick** (rationale §15).

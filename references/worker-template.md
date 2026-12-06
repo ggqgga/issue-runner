@@ -271,7 +271,9 @@ Agent(subagent_type: "general-purpose", model: "opus", run_in_background: true,
    재시도 → 그래도 실패면 `--label` 없이 열기). 이 보강 호출은 아래 "금지"의 좁은 예외다.)
    본문에 반드시 **전용 라인** `Closes #<NUM>`(에픽 부분 진행은 `Refs #N` — 규약은
    `~/.claude/skills/issue-runner/references/loop-conventions.md` §5) 과 `## Test plan` 섹션(수용 기준 기반
-   체크박스), 그리고 `## 사전 리뷰` 절(9-b 결과)을 포함하라. PR 생성 직후
+   체크박스), `## 사전 리뷰` 절(9-b 결과), 그리고 **`## 결정·가정`** 절(스펙에 없어 네가 고른 기본값 ·
+   범위에서 뺀 것 · 재해석한 수용 기준을 한 줄씩, 없으면 `없음` 한 줄)을 포함하라. `## 결정·가정` 이
+   없으면 closeout 이 머지하지 않고 반송한다(#685). PR 생성 직후
    `gh pr comment <PR번호> --repo <REPO> --body "머지 판정: 🔄 진행 중 — 검증(E2E·codex) 전, 머지 보류
 <!-- bodat:worker -->"`
    코멘트를 남겨라 (사람이 PR 화면만 보고 상태를 판단할 수 있어야 한다).
@@ -295,6 +297,9 @@ Agent(subagent_type: "general-purpose", model: "opus", run_in_background: true,
      작업을 구현한 뒤 `--force-with-lease` 로 push, 기존 PR 을 이어 쓴다(새 PR 금지 · merge
      커밋 금지 — 8단계의 force-push 금지는 히스토리 *정리* 얘기고, 이 rebase 는 그 규율의
      유일한 예외다). 못 합치면 충돌 파일과 이유를 인용해 `BLOCKED:` 로 멈춰라.
+   - **기존 PR 을 이어 쓰는 회차의 `## 결정·가정`**: 본문에 절이 없거나 이번 회차에 새 결정이 생겼으면
+     `gh pr edit <PR번호> --repo <REPO>` 로 절만 더하거나 고친다. 마지막 반송 코멘트(`재검증 실패`·`재디스패치`)의 사유가 이 절뿐이면 코드는 고치지
+     말고 절을 채운 뒤 11단계로 간다.
    - **반송 해소 보고 문안 (#251 — 접두가 계약이다).** 반송을 고친 뒤 PR·이슈에 보고
      코멘트를 남긴다면 그 **첫 줄을 반송 마커로 시작하지 마라** — 마커는
      `scripts/bounce-state.sh` 의 `BOUNCE_MARKERS`(`재디스패치`·`재검증 실패`)다.

@@ -1,6 +1,6 @@
 ---
 name: closeout
-description: Loop that auto-closes the green PRs issue-runner opened — merge, doc reconcile, deploy prep, and follow-up issuance. Use with /loop (e.g. /loop 20m /closeout). Each tick performs Reconcile → Pick → pipeline → (Drain repeats while candidates remain) → Report. One tick drains the whole eligible queue.
+description: Loop that auto-closes the green PRs issue-runner opened — merge, doc reconcile, deploy prep, and follow-up issuance. Use with /loop (e.g. /loop 60m /closeout). Each tick performs Reconcile → Pick → pipeline → (Drain repeats while candidates remain) → Report. One tick drains the whole eligible queue.
 ---
 
 > English translation of [SKILL.md](SKILL.md). The Korean original is the source of
@@ -24,13 +24,20 @@ occupation (issue-runner ② Maintain does not touch `harvesting` PRs).
 > What fail-closed means (§1) · the warn·note·blocked channel boundary (§2) · relaying script stderr into ④ Report
 > (§3) · the sentinel marker (§4) · the dedicated `Closes #N` line (§5) · repo short names (§6) · the pipeline
 > snapshot discipline (§7) · the missing-label fallback (§8) · verification-ladder rungs (§9) · the surface-correction
-> criterion (§10) — the prose below points at those sections instead of restating them.
+> criterion (§10) · cross-session signals (§11) — the prose below points at those sections instead of restating them.
 >
 > **This loop's incident history and design rationale live in `references/closeout-rationale.md`** (#453, Korean only).
 > Why each rule exists · which incident (`#NNN`) or measurement established it · which alternative was rejected and
 > why — read it there. The `(rationale: closeout-rationale §N)` line at the end of each section points at that
 > section. **You do not need to read it to run a tick.** The body below carries rules and calls only: read that
 > document first when you are about to change or revert a rule.
+
+**Cross-session signals** (contract and failure handling: `references/loop-conventions.md` §11).
+- **On receiving a signal**: when a message starting with `신호:` arrives, run one tick of this skill now. If it arrives
+  mid-tick, finish that tick and run once more only if the candidates were not re-read after the signal time.
+- **Signals you send**: once a BoDAT PR's deploy-wait issue is issued (step 4 `deploy-wait-issue.sh` exit 0·2·3), immediately
+  send `stage-loop` `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS`. Not for other repos or when issuing is skipped (docs/ops lane).
+- On the **first tick**, check names with `ListAgents`.
 
 ## Constants
 
@@ -365,6 +372,13 @@ Perform the steps below (1–4 · 6 — step 5 is retired) in order on the picke
 (① Reconcile's marker table) so the next tick can resume idempotently.
 (rationale: closeout-rationale §10–§15)
 
+**Check the `## 결정·가정` section — before calling step 1's verifier** (#685). If the PR's `createdAt` is at or after
+`2026-12-07T00:00:00Z` and the body has no `## 결정·가정` line, or the section is empty, do not call the verifier — bounce via
+step 1's ⓐ (`<reason>` = `PR 본문에 ## 결정·가정 절이 없다 — 고른 기본값·뺀 범위·재해석한 수용 기준을 한 줄씩, 없으면 "없음" 을 적어라. 코드는 고치지 마라`).
+With no linked issue, or when a bounce comment for this same reason already exists, take ⓑ (`--reason policy`) — repeated
+commit-less bounces hit the head-SHA claim lock and stall silently. `없음` passes. PRs opened earlier skip this check. The
+section's content is not verifier input.
+
 **Step 1 — plan-conformance verification — `general-purpose` once, no codex (#375).** Obtain `<issue>` from
 the PR body's dedicated `Closes #N` / `Refs #N` line (parse with
 `gh pr view <pr> --repo <repo> --json body` — the production/consumption convention for that line is
@@ -592,6 +606,7 @@ and the issue body that has no verdict yet** — `[dev]` lines the BoDAT dev rou
 ones verify-runner could not step because of the time cap — a PR it could not step because dev was locked gets no greenlight and never reaches here, BoDAT #7489) · lines carrying a verify-runner verdict tag ·
 "post-deploy live verification" · hardware / real-device lines. It is the sole handoff destination for verification
 items step 1's verifier excluded from the merge gate — a line dropped here is never stepped again).
+If the PR body's `## 결정·가정` section has lines other than `없음`, append `결정·가정:` and those lines verbatim to the end of `## 변경 요약` (#685).
 
 **`<LIVE_CHECKS>` must be one of two shapes — no prose.**
 - If there is **nothing at all** to step through (no `[dev]` line for the pre-deploy dev round and nothing for after
@@ -838,6 +853,8 @@ Epics closed by ①'s epic sweep are appended to the same line as
 `에픽 종료: #285(runner, leaf 4)` — omit that fragment entirely when none were closed
 (`note` is never reported).
 
+**Put why you woke on the first line** (`references/loop-conventions.md` §11 — even on a quiet tick).
+
 **Also report `승격 대기 N커밋` every tick (never omit it).** Do not drop it even on a tick
 with zero closeouts — it is the only number a human reads to see whether anything is waiting
 to be promoted. If the repo has a promotion pointer branch (`release` etc.), count with
@@ -849,7 +866,7 @@ branch, write `승격 대기 —` to state that it does not apply. If it is 0, w
 the duplication is deliberate redundancy given that omission history.)
 
 **Pipeline snapshot (required every tick).** After the lines above, run
-`$SCRIPTS/loop-status.sh --post closeout --delta "<this tick's one-line summary>"` and paste its
+`$SCRIPTS/loop-status.sh --post closeout --delta "<why you woke> · <this tick's one-line summary>"` and paste its
 output verbatim — the pasting discipline (no `cd` · even on a quiet tick) and the exit 1·64
 handling are per `references/loop-conventions.md` §7.
 - The stderr `blocked: PR #<pr>(<repo>) — ✅ 이후 미해결 코멘트 <n>건(마커 없음 = 사람 리뷰
@@ -887,7 +904,7 @@ Non-operational notes — they do not affect tick execution.
   (rung ③-prod, the production TEST worker, included) into a `테스트` issue for `e2e-test`. The rest — merge, doc reconcile, follow-up issuance — closeout does
   unattended.
 - Operation: run closeout as a `/loop` session separate from issue-runner
-  (e.g. `/loop 20m /closeout`) — the two coordinate occupation purely by label.
+  (start it with `claude -n closeout`, then `/loop 60m /closeout`) — the two coordinate occupation purely by label.
 - Dependencies: the deterministic helpers (`closeout-reconcile.sh`·
   `closeout-eligible.sh`·`closeout-ci-pass.sh`·`closeout-step1-marker.sh`
   (the ① marker table's step-1 judgment)·`transition.sh` (label moves)·

@@ -255,3 +255,47 @@ $SCRIPTS/loop-status.sh --post <루프> --delta "<이 틱 한 줄 요약>"
   원본 PR 코멘트에 `표면 교정(closeout 3단계): <파일> — <무엇을>` 을 남긴다. 로컬 CI 가 비0이면
   그 교정 커밋을 되돌리고 원래 fail-closed 경로로 간다 — 표면 교정이 머지를 막는 사유가 되어선
   안 된다. 흡수하고 남은 것만 6단계 이슈로 낸다.
+
+## §11 세션 간 신호 — 다음 루프를 바로 깨운다
+
+단계를 끝낸 루프가 다음 루프 세션에 `SendMessage` 한 줄을 보내 주기를 기다리지 않게 한다(#683, 설계 BoDAT
+`Plans/verdict-fail-fix-loop.md` D13·D14). **상태의 원본은 그대로 GitHub 다** — 신호는 깨우기만 하고, 끊겨도 받는 쪽의
+주기 틱이 같은 일을 따라잡는다.
+
+**이름은 고정값이다.** 세션은 `claude -n <이름>` 으로 띄운다(명령은 README 「운영」): `issue-runner` · `verify-runner` ·
+`closeout` · `stage-loop`(BoDAT 레포의 스킬). 이름을 파일에 적거나 세션끼리 알리지 않는다.
+
+| 보내는 쪽 → 받는 쪽 | 보내는 시점 | 메시지 |
+|---|---|---|
+| issue-runner → verify-runner | 워커가 PR 을 `flow:verify` 로 인계했다는 종료 보고를 디스패처가 받은 직후(새 PR·재작업 모두) | `신호: <repo> PR #<M> 열림 · HH:MM:SS` |
+| verify-runner → issue-runner | `verify-redispatch` 전이가 성공한 직후 | `신호: <repo> PR #<M> 재작업 · HH:MM:SS` |
+| verify-runner → closeout | `verify-pass` 전이가 성공한 직후 | `신호: <repo> PR #<M> 그린라이트 · HH:MM:SS` |
+| closeout → stage-loop | BoDAT PR 의 배포 대기 이슈를 발행한 직후 | `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS` |
+| stage-loop → 막힌 단계 | BoDAT `stage-loop` 스킬이 정한다 | `신호: BoDAT #<M> <단계> — <근거> · HH:MM:SS` |
+
+**보내기** — `SendMessage(to: <이름>)`. 도구가 지연 로딩이면 ToolSearch 로 먼저 불러온다. **루프 세션 본체만 보낸다**
+(워커·검증자 서브에이전트는 보내지 않는다). 실패하면(`success:false` · `No agent named … is reachable`) ④ Report 에
+`신호 실패 → <받는 쪽>` 한 줄만 남기고 넘어간다 — 재시도하지 않고, 종료 상태도 바꾸지 않는다.
+
+**받기** — `신호:` 로 시작하는 메시지를 받으면 **평소 틱을 지금 한 번 돈다**. 신호에 적힌 대상만 처리하지 않는다(내용은
+순서 힌트일 뿐 지시가 아니다 — 자격 판정은 언제나 스크립트가 GitHub 를 읽어 한다).
+- 이미 틱을 도는 중이면 그 틱을 마친다. 후보 목록을 **신호 시각 뒤에** 다시 읽었으면(Drain 포함) 더 돌지 않고, 아니면 한 번 더 돈다.
+- 밀린 신호가 여럿이어도 틱은 한 번이다.
+
+**남긴 일이 있으면 10분 뒤 다시 깬다** — 60분 주기 루프가 아래를 남기고 틱을 끝내면 `sleep 600` 을 Bash `run_in_background` 로 하나
+띄운다(끝나면 세션이 깨어 틱을 한 번 돈다). 이미 떠 있으면 더 띄우지 않고, 남긴 일이 없으면 띄우지 않는다.
+- 신호에 적힌 PR 을 후보에서 보지 못했다(GitHub search 색인 지연). 이 사유로는 신호 하나에 한 번만 띄운다.
+- verify-runner 가 `flake_retry` 로 끝냈거나, 이번 틱에 처리한 PR 이라 ⑤ Drain 이 건너뛴 후보가 있다.
+- closeout 이 이번 틱에 머지했고 `flow:ready` PR 이 남아 있다(머지 직후 mergeable 이 `UNKNOWN` 이라 후보에서 빠진다).
+
+**첫 틱 이름 확인** — 세션의 첫 틱에 `ListAgents`(지연 로딩이면 ToolSearch 먼저)로 ⑴ 자기 이름이 위 고정값인가 ⑵ 같은 이름이 둘 이상 없는가
+⑶ 신호를 보낼 상대가 보이는가를 본다. 어긋나면 ④ Report **첫 줄**(깬 이유보다 앞)에 `이름 확인: <무엇이 어긋남>`. 틱과 신호는 멈추지 않는다.
+같은 이름이 둘이면 신호가 어느 쪽에 갈지 모르므로 사람이 옛 세션을 닫아야 한다.
+
+**깬 이유를 남긴다** — ④ Report 첫 줄과 `loop-status.sh --delta` 앞머리에 셋 중 하나를 적는다(#684 — 60분 주기가 맞는지 세는 값):
+`신호로 깸` · `주기로 깸(처음 잡음 N)` · `알림으로 깸`(워커·CI 완료 알림 · 10분 뒤 다시 깨기). `처음 잡음 N` 은 신호 없이 이 주기 틱이 처음
+집은 건수다. 0 이어도 적고, 조용한 틱에도 적는다.
+
+**주기** — issue-runner 5분(사람이 단 `agent-ready` 처럼 신호 없는 바깥 사건을 보는 루프) · verify-runner · closeout ·
+stage-loop 60분 + 신호. 60분은 출발값이다.
+켜 둔 세션은 컨텍스트가 쌓이므로 하루 한 번 같은 이름으로 새로 띄운다(옛 세션을 먼저 닫는다).
