@@ -1,6 +1,6 @@
 ---
 name: closeout
-description: issue-runner 가 연 초록불 PR을 머지·문서반영·배포준비·후속발행까지 자동 마감하는 루프. /loop 와 함께 (예 /loop 20m /closeout). 매 틱 Reconcile → Pick → 파이프라인 → (후보 남으면 Drain 반복) → Report. 한 틱이 eligible 큐를 다 비운다.
+description: issue-runner 가 연 초록불 PR을 머지·문서반영·배포준비·후속발행까지 자동 마감하는 루프. /loop 와 함께 (예 /loop 60m /closeout). 매 틱 Reconcile → Pick → 파이프라인 → (후보 남으면 Drain 반복) → Report. 한 틱이 eligible 큐를 다 비운다.
 ---
 
 # closeout — 마감 도크 틱
@@ -18,12 +18,19 @@ description: issue-runner 가 연 초록불 PR을 머지·문서반영·배포�
 > **세 루프가 공유하는 규약의 SSOT 는 `references/loop-conventions.md` 다**(#452). fail-closed 의 뜻(§1) ·
 > warn·note·막힘 채널 경계(§2) · 스크립트 stderr → ④ Report 릴레이(§3) · 센티널 마커(§4) · `Closes #N`
 > 전용 줄(§5) · 레포 짧은 이름(§6) · 파이프라인 스냅샷 규율(§7) · 라벨 부재 폴백(§8) · 검증 사다리 칸
-> 규율(§9) · 표면 교정 판정(§10) — 아래 산문은 그 절들을 가리키지 재진술하지 않는다.
+> 규율(§9) · 표면 교정 판정(§10) · 세션 간 신호(§11) — 아래 산문은 그 절들을 가리키지 재진술하지 않는다.
 >
 > **이 루프의 사고 이력·설계 근거는 `references/closeout-rationale.md` 다**(#453, 한글 전용). 왜 그 규칙인지 ·
 > 어떤 사고(`#NNN`)·실측이 그것을 세웠는지 · 어떤 대안을 왜 버렸는지는 거기서 읽는다. 각 절 끝의
 > `(근거: closeout-rationale §N)` 이 그 절을 가리킨다 — **틱 수행에는 읽지 않아도 된다.** 아래 본문은
 > 규칙과 호출만 담는다: 규칙을 바꾸거나 되돌리려 할 때 그 문서를 먼저 읽어라.
+
+**세션 간 신호** (규약·실패 처리 `references/loop-conventions.md` §11).
+- **신호를 받으면**: `신호:` 로 시작하는 메시지를 받으면 이 스킬의 틱을 지금 한 번 돈다. 틱 도중에 받았으면 그 틱을 마친 뒤,
+  신호 시각 뒤에 후보를 다시 읽지 않았을 때만 한 번 더 돈다.
+- **보내는 신호**: BoDAT PR 의 배포 대기 이슈가 발행되면(4단계 `deploy-wait-issue.sh` exit 0·2·3) 곧바로 `stage-loop` 에
+  `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS`. 다른 레포·발행 생략(문서·장치 레인)이면 보내지 않는다.
+- **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
 ## 상수
 
@@ -342,6 +349,10 @@ issue-runner ② Maintain·verify-runner 가 이 PR 을 건드리지 않고(veri
 초과·verdict 없는 응답은 **미산출**이다 — 같은 프롬프트로 **한 번만** 재시도하고, 그래도 미산출이면 아래
 ⓑ 로 보류 종료한다(fail-closed — 절대 머지로 진행하지 않는다, #96). 워크트리(`make-worktree.sh`)는 이 단계에 필요 없다 —
 3단계가 자기 몫으로 확보한다. `codex-review-gate.sh` 는 이 단계에서 부르지 않는다.
+- **`## 결정·가정` 절 확인 — 검증자를 부르기 전에**(#685). PR `createdAt` 이 `2026-12-07T00:00:00Z` 이후인데 본문에
+  `## 결정·가정` 줄이 없거나 절이 비어 있으면 머지하지 않는다 — 검증자를 부르지 말고 아래 ⓐ 로 반송한다(`<사유>` =
+  `PR 본문에 ## 결정·가정 절이 없다 — 고른 기본값·뺀 범위·재해석한 수용 기준을 한 줄씩, 없으면 "없음" 을 적어라. 코드는 고치지 마라`,
+  연결 이슈가 없으면 ⓑ). `없음` 은 통과다. 그 전에 열린 PR 은 이 확인을 건너뛴다. 절의 내용은 1단계 검증자의 입력이 아니다.
 - 판정: BLOCKER → BLOCKER. CLEAN/NIT/WARN → 통과(`[P3+]` = NIT 는 비차단).
   머신 코멘트 마커(필수): 아래 `gh pr comment` 로 남기는 마감 검증 코멘트는 **마지막 줄에
   `<!-- bodat:worker -->`** 를 포함한다 — 생산/소비 규약과 빠뜨렸을 때의 결말은
@@ -519,6 +530,7 @@ worktree(`agent/issue-<N>`)를 직접 정리한다. `--merged` 는 squash 머지
 밟을 `[dev]` 줄(verify-runner 가 시간 상한으로 못 밟은 줄 포함 — 잠김으로 못 밟은 PR 은 그린라이트가 안 나 여기 오지 않는다, BoDAT #7489)·verify-runner 판정 꼬리표가 붙은 줄·"배포 후 라이브 검증"·
 하드웨어/실장비 줄. 1단계 검증자가 머지 게이트에서 제외한 범위 밖 검증 항목의 유일한 이관 목적지다 — 여기서 빠진 줄은
 아무도 다시 밟지 않는다).
+PR 본문 `## 결정·가정` 절에 `없음` 이 아닌 줄이 있으면 `## 변경 요약` 끝에 `결정·가정:` 을 붙여 그 줄들을 그대로 옮긴다(#685).
 
 **`<LIVE_CHECKS>` 는 두 형태 중 하나여야 한다 — 산문 금지.**
 - 밟을 게 **하나도 없으면**(배포 전 dev 회차 몫 `[dev]` 줄도, 배포 뒤 몫도 없을 때) 정확히 `없음` 한 단어. 뒤에 설명을 붙이지 마라.
@@ -728,7 +740,7 @@ deploy-cycle ④(서버 생존) · ⑤(남은 검증 항목을 `테스트` 이�
 
 ## ④ Report
 
-드레인이 끝나면(② Pick 후보 0) 이 틱에서 처리한 **모든 PR 을 합산**해 한 줄 요약(N 은 이 틱 누적치):
+드레인이 끝나면(② Pick 후보 0) 첫 줄에 깬 이유(`references/loop-conventions.md` §11 — 조용한 틱에도), 이어서 이 틱에서 처리한 **모든 PR 을 합산**해 한 줄 요약(N 은 이 틱 누적치):
 `마감 N · 검증보류 N · 중복종료 N · 배포대기 N · 파생 N · 회수 N · 재디스패치 N · stale N`.
 ①-b 스윕이 입양해 마감·rebase 한 건은 `회수 N`(마감까지 갔으면 `마감` 에도 반영),
 `stale_reverify` 재디스패치·`held` needs-human 건은 `재디스패치 N` 으로 집계한다.
@@ -747,7 +759,7 @@ deploy-cycle ④(서버 생존) · ⑤(남은 검증 항목을 `테스트` 이�
 이라고 그대로 적는다(생략하지 마라 — 생략과 0은 다르다). (아래 `loop-status.sh` 블록도 승격 대기를 찍지만
 이 줄은 **그대로 유지한다** — 중복은 누락 사고 이력에 대한 의도된 이중화다.)
 
-**파이프라인 스냅샷 (매 틱 필수).** 위 줄들 뒤에 `$SCRIPTS/loop-status.sh --post closeout --delta "<이 틱 한 줄 요약>"` 를 실행해 출력을 그대로 붙인다 —
+**파이프라인 스냅샷 (매 틱 필수).** 위 줄들 뒤에 `$SCRIPTS/loop-status.sh --post closeout --delta "<깬 이유> · <이 틱 한 줄 요약>"` 를 실행해 출력을 그대로 붙인다 —
 붙이는 규율(`cd` 없이 · 조용한 틱에도)과 exit 1·64 처리는 `references/loop-conventions.md` §7 대로.
 - `$SCRIPTS/closeout-eligible.sh` 의 stderr `blocked: PR #<pr>(<repo>) — ✅ 이후 미해결 코멘트
   <n>건(마커 없음 = 사람 리뷰 대기)` (② Pick 참조) 는 한 줄 그대로 `막힘` 항목으로 옮겨 적는다
@@ -778,7 +790,7 @@ deploy-cycle ④(서버 생존) · ⑤(남은 검증 항목을 `테스트` 이�
   대기 이슈를 발행해 deploy-cycle 루프에 넘기고, 배포·승격·종료는 그 레인이 소유하고, 남은 검증 항목(칸 ③-prod 운영 TEST 워커 포함)은
   ⑤ 가 `테스트` 이슈로 옮겨 `e2e-test` 가 밟는다. 예외는 issue-runner 자기 레포 하나 — 4단계가 미니 pull 로 즉시 배포하고 닫는다(2026-10-28).
   나머지 머지·문서반영·후속발행은 closeout 이 무인으로 한다.
-- 운용: closeout 은 issue-runner 와 별도의 `/loop` 세션으로 돌린다 (예 `/loop 20m /closeout`) — 서로의
+- 운용: closeout 은 issue-runner 와 별도의 `/loop` 세션으로 돌린다 (`claude -n closeout` 으로 띄워 `/loop 60m /closeout`) — 서로의
   점유를 라벨로만 조율한다.
 - 의존: 결정적 헬퍼(`closeout-reconcile.sh`·`closeout-eligible.sh`·`closeout-ci-pass.sh`·
   `closeout-step1-marker.sh`(① 마커표 1단계 판정)·`transition.sh`(라벨 이동)·`loop-status.sh`(④ Report

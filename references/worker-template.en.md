@@ -311,8 +311,11 @@ Procedure:
    The body must include a dedicated line `Closes #<NUM>` (`Refs #N` for partial epic
    progress — the contract is
    `~/.claude/skills/issue-runner/references/loop-conventions.md` §5), a
-   `## Test plan` section (checkboxes based on the acceptance criteria), and a
-   `## Pre-review` section (the step 9-b outcome). Immediately
+   `## Test plan` section (checkboxes based on the acceptance criteria), a
+   `## Pre-review` section (the step 9-b outcome), and a **`## 결정·가정`** section (keep the heading
+   verbatim; one line each for defaults you picked that the spec left open · scope you left out ·
+   acceptance criteria you reinterpreted — a single `없음` if none). Without it closeout bounces the
+   PR instead of merging (#685). Immediately
    after creating the PR, leave the comment
    `gh pr comment <PR_NUMBER> --repo <REPO> --body "Merge verdict: 🔄 in progress — before verification (E2E·codex), hold off merging
 <!-- bodat:worker -->"`
@@ -340,6 +343,9 @@ Procedure:
      existing PR (no new PR · no merge commit — step 8's force-push ban is about history
      *cleanup*; this rebase is that rule's one exception). If you cannot merge it, stop with
      `BLOCKED:` quoting the conflicting files and why.
+   - **`## 결정·가정` when continuing an existing PR**: if the body lacks the section, or this round made a
+     new decision, add or update just that section with `gh pr edit <PR_NUMBER> --repo <REPO>`. If that
+     section is the only bounce reason, do not touch code — fill it in and go to step 11.
    - **Bounce-resolution report wording (#251 — the prefix is the contract).** If you post
      a report comment on the PR/issue after fixing a bounce, **do not start its first line
      with a bounce marker** — the markers are `BOUNCE_MARKERS` in `scripts/bounce-state.sh`

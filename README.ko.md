@@ -97,7 +97,7 @@ ln -s ~/Projects/refs/issue-runner ~/.claude/skills/issue-runner
    /loop 5m /issue-runner
    ```
 
-15분마다 틱이 돈다: 디스패처가 이슈를 claim 하고, 백그라운드 워커가 구현해 PR 을 연다. 사람이 리뷰·머지하면 다음 틱의 Reconcile 이 worktree 를 정리하고 넘어간다.
+5분마다 틱이 돈다: 디스패처가 이슈를 claim 하고, 백그라운드 워커가 구현해 PR 을 연다. 사람이 리뷰·머지하면 다음 틱의 Reconcile 이 worktree 를 정리하고 넘어간다.
 
 > **자연어로도 된다.** Claude Code 는 스킬 설명으로 라우팅하므로 "이슈 루프 돌려줘", "이 이슈 루프에 넘겨줘" 같은 말도 같은 곳에 닿는다. 전체 절차는 [설치](#설치)·[운영](#운영) 참조.
 
@@ -330,8 +330,12 @@ acme/other  -                          link-secrets   # `-` = 기본 경로 그�
 **별도 세션에서 돌린다.** 기획(이슈 작성)과 루프를 다른 터미널로 분리한다 — 기획 세션은 이슈만 만들고, 루프 세션이 소비한다.
 
 ```
-/loop 5m /issue-runner
+claude -n issue-runner     # /loop 5m  /issue-runner
+claude -n verify-runner    # /loop 60m /verify-runner
+claude -n closeout         # /loop 60m /closeout
 ```
+
+세션 이름은 고정이다 — 루프가 다음 루프를 한 줄 메시지로 깨우고, 60분 주기는 신호가 끊겼을 때를 위한 것이다. 규약은 [`references/loop-conventions.md`](references/loop-conventions.md) §11.
 
 **특정 레포로 스코프 좁히기.** 기본은 계정 전체다. 프로젝트별 루프를 한 세션이 다른 세션의 이슈를 집어가지 않게 돌리려면 세션의 작업 디렉토리에 `.loop/repos` 허용목록(줄당 `owner/repo` 하나)을 둔다. 파일이 없으면 계정 전체.
 

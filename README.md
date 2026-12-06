@@ -100,7 +100,7 @@ ln -s ~/Projects/refs/issue-runner ~/.claude/skills/issue-runner
    /loop 5m /issue-runner
    ```
 
-Every 15 minutes a tick fires: the dispatcher claims the issue, a background worker implements it and opens a PR. You review and merge; the next tick's Reconcile cleans up the worktree and moves on.
+Every 5 minutes a tick fires: the dispatcher claims the issue, a background worker implements it and opens a PR. You review and merge; the next tick's Reconcile cleans up the worktree and moves on.
 
 > **Tip — natural language works too.** Claude Code routes on skill descriptions, so "run the issue loop" or "put this issue on the loop" reach the same place. Full walkthrough in [Installation](#installation) and [Operating it](#operating-it).
 
@@ -333,8 +333,12 @@ Without the flag, `make-worktree.sh` prints a `secrets: … 미링크` note on s
 **Run it in its own session.** Keep planning (writing issues) and the loop in separate terminals — the planning session makes issues, the loop session consumes them.
 
 ```
-/loop 5m /issue-runner
+claude -n issue-runner     # /loop 5m  /issue-runner
+claude -n verify-runner    # /loop 60m /verify-runner
+claude -n closeout         # /loop 60m /closeout
 ```
+
+The session names are fixed: each loop wakes the next one with a one-line message, so the 60-minute interval is only the fallback. Contract: [`references/loop-conventions.md`](references/loop-conventions.md) §11.
 
 **Scoping to specific repos.** By default the loop targets your whole account. To run per-project loops without one session stealing another's issues, drop a `.loop/repos` allowlist in the session's working directory (one `owner/repo` per line). No file = whole account.
 

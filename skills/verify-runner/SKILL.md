@@ -1,6 +1,6 @@
 ---
 name: verify-runner
-description: issue-runner 가 연 PR 을 받아 test plan(E2E)·codex 리뷰를 머신 전체 직렬로 돌려 그린라이트(머지 판정 ✅)를 찍고 closeout 에 인계하는 검증 루프. /loop 와 함께 (예 /loop 10m /verify-runner). 매 틱 Reconcile → Pick(1) → Verify → Classify → (후보 남으면 Drain 반복) → Report. 머지는 절대 하지 않는다.
+description: issue-runner 가 연 PR 을 받아 test plan(E2E)·codex 리뷰를 머신 전체 직렬로 돌려 그린라이트(머지 판정 ✅)를 찍고 closeout 에 인계하는 검증 루프. /loop 와 함께 (예 /loop 60m /verify-runner). 매 틱 Reconcile → Pick(1) → Verify → Classify → (후보 남으면 Drain 반복) → Report. 머지는 절대 하지 않는다.
 ---
 
 # verify-runner — 검증 레인 틱
@@ -19,11 +19,18 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
 > **세 루프가 공유하는 규약의 SSOT 는 `references/loop-conventions.md` 다**(#452). fail-closed 의 뜻(§1) ·
 > warn·note·막힘 채널 경계(§2) · 스크립트 stderr → ④ Report 릴레이(§3) · 센티널 마커(§4) · `Closes #N`
 > 전용 줄(§5) · 레포 짧은 이름(§6) · 파이프라인 스냅샷 규율(§7) · 라벨 부재 폴백(§8) · 검증 사다리 칸
-> 규율(§9) · 표면 교정 판정(§10) — 아래 산문은 그 절들을 가리키지 재진술하지 않는다.
+> 규율(§9) · 표면 교정 판정(§10) · 세션 간 신호(§11) — 아래 산문은 그 절들을 가리키지 재진술하지 않는다.
 >
 > **설계 근거·사고 이력·버린 대안은 `references/verify-runner-rationale.md` 다**(#455). 이 파일은 틱 골격만
 > 담는다 — 문단 끝 `(근거: verify-runner-rationale §N)` 가 그 문서의 절을 가리킨다. 규범이 아니므로 틱 수행
 > 중에는 읽지 않아도 된다.
+
+**세션 간 신호** (규약·실패 처리 `references/loop-conventions.md` §11).
+- **신호를 받으면**: `신호:` 로 시작하는 메시지를 받으면 이 스킬의 틱을 지금 한 번 돈다. 틱 도중에 받았으면 그 틱을 마친 뒤,
+  신호 시각 뒤에 후보를 다시 읽지 않았을 때만 한 번 더 돈다.
+- **보내는 신호**: ④ Classify 의 전이가 성공한 직후 — `verify-pass` 면 `closeout` 에 `신호: <repo> PR #<M> 그린라이트 · HH:MM:SS`,
+  `verify-redispatch` 면 `issue-runner` 에 `신호: <repo> PR #<M> 재작업 · HH:MM:SS`. ⑤ Drain 을 기다리지 않고 PR 마다 보낸다.
+- **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
 ## 상수
 
@@ -449,7 +456,7 @@ PR·이슈 양쪽 `verifying` 제거 + `flow:verify` 재부착, 멱등). 그러�
 
 ## ④ Report
 
-드레인이 끝나면 이 틱 처리분을 합산해 한 줄: `검증통과 N · 재디스패치 N · 보류 N · 재시도 N · warn N`.
+드레인이 끝나면 첫 줄에 깬 이유(`references/loop-conventions.md` §11 — 조용한 틱에도), 이어서 이 틱 처리분을 합산해 한 줄: `검증통과 N · 재디스패치 N · 보류 N · 재시도 N · warn N`.
 
 그 아래 **항목마다 번호를 적는다** — 숫자만으론 어느 PR 이 어디로 갔는지 다음 틱이 못 읽는다:
 `검증통과: PR #4790(bodat)←#4780 · 재디스패치: PR #4792(bodat)←#4783 (사유 8자 이내)`.
@@ -459,7 +466,7 @@ PR·이슈 양쪽 `verifying` 제거 + `flow:verify` 재부착, 멱등). 그러�
 warn(flake_retry·동봉 실패·전이 실패 등)이 있으면 경로·사유를 아래 나열. 모든 카운트 0이면
 "조용함" 한 줄. 조용해도 ①② 는 다음 틱에도 그대로 수행한다(새 flow:verify PR 을 놓치지 않게).
 
-**파이프라인 스냅샷 (매 틱 필수).** 위 줄들 뒤에 `$SCRIPTS/loop-status.sh --post verify-runner --delta "<이 틱 한 줄 요약>"` 를 실행해 출력을 그대로 붙인다 —
+**파이프라인 스냅샷 (매 틱 필수).** 위 줄들 뒤에 `$SCRIPTS/loop-status.sh --post verify-runner --delta "<깬 이유> · <이 틱 한 줄 요약>"` 를 실행해 출력을 그대로 붙인다 —
 붙이는 규율(`cd` 없이 · 조용한 틱에도)과 exit 1·64 처리는 `references/loop-conventions.md` §7 대로.
 
 ## 참고 자료
@@ -468,7 +475,7 @@ warn(flake_retry·동봉 실패·전이 실패 등)이 있으면 경로·사유�
 
 - 설계 근거·사고 이력·버린 대안: `references/verify-runner-rationale.md`
   (세 루프 역할 분담과 컷오버 불변식은 그 문서 §13).
-- 운용: issue-runner·closeout 와 별도의 `/loop` 세션(예 `/loop 10m /verify-runner`).
+- 운용: issue-runner·closeout 와 별도의 `/loop` 세션(`claude -n verify-runner` 로 띄워 `/loop 60m /verify-runner`).
 - 의존: 결정적 헬퍼는 `$SCRIPTS`(=`~/.claude/skills/issue-runner/scripts`)의
   `verify-eligible.sh`·`closeout-ci-pass.sh`·`run-local-ci.sh`·`make-worktree.sh`·
   `repo-dir.sh`·`transition.sh`(라벨 이동)·`loop-status.sh`(④ Report 스냅샷), 검증자 프롬프트는 `references/verify-prompt.md`(스킬 디렉토리 기준 — 설치본은 `~/.claude/skills/verify-runner/references/verify-prompt.md`).
