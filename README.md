@@ -338,7 +338,7 @@ claude -n verify-runner    # /loop 60m /verify-runner
 claude -n closeout         # /loop 60m /closeout
 ```
 
-The session names are fixed: each loop wakes the next one with a one-line message, so the 60-minute interval is only the fallback. Contract: [`references/loop-conventions.md`](references/loop-conventions.md) §11.
+Add whatever permission settings your unattended sessions need — a session waiting at a prompt stops the loop. BoDAT's `stage-loop` is started the same way from its own repo. The session names are fixed: each loop wakes the next one with a one-line message, so the 60-minute interval is only the fallback. Contract: [`references/loop-conventions.md`](references/loop-conventions.md) §11.
 
 **Scoping to specific repos.** By default the loop targets your whole account. To run per-project loops without one session stealing another's issues, drop a `.loop/repos` allowlist in the session's working directory (one `owner/repo` per line). No file = whole account.
 

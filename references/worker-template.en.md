@@ -345,7 +345,7 @@ Procedure:
      `BLOCKED:` quoting the conflicting files and why.
    - **`## 결정·가정` when continuing an existing PR**: if the body lacks the section, or this round made a
      new decision, add or update just that section with `gh pr edit <PR_NUMBER> --repo <REPO>`. If that
-     section is the only bounce reason, do not touch code — fill it in and go to step 11.
+     section is the only reason in the latest bounce comment (`재검증 실패` · `재디스패치`), do not touch code — fill it in and go to step 11.
    - **Bounce-resolution report wording (#251 — the prefix is the contract).** If you post
      a report comment on the PR/issue after fixing a bounce, **do not start its first line
      with a bounce marker** — the markers are `BOUNCE_MARKERS` in `scripts/bounce-state.sh`

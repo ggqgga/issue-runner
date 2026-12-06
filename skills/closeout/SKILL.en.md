@@ -372,6 +372,13 @@ Perform the steps below (1–4 · 6 — step 5 is retired) in order on the picke
 (① Reconcile's marker table) so the next tick can resume idempotently.
 (rationale: closeout-rationale §10–§15)
 
+**Check the `## 결정·가정` section — before calling step 1's verifier** (#685). If the PR's `createdAt` is at or after
+`2026-12-07T00:00:00Z` and the body has no `## 결정·가정` line, or the section is empty, do not call the verifier — bounce via
+step 1's ⓐ (`<reason>` = `PR 본문에 ## 결정·가정 절이 없다 — 고른 기본값·뺀 범위·재해석한 수용 기준을 한 줄씩, 없으면 "없음" 을 적어라. 코드는 고치지 마라`).
+With no linked issue, or when a bounce comment for this same reason already exists, take ⓑ (`--reason policy`) — repeated
+commit-less bounces hit the head-SHA claim lock and stall silently. `없음` passes. PRs opened earlier skip this check. The
+section's content is not verifier input.
+
 **Step 1 — plan-conformance verification — `general-purpose` once, no codex (#375).** Obtain `<issue>` from
 the PR body's dedicated `Closes #N` / `Refs #N` line (parse with
 `gh pr view <pr> --repo <repo> --json body` — the production/consumption convention for that line is
@@ -391,10 +398,6 @@ overrun. A deadline overrun or a response with no verdict is **no verdict** — 
 prompt, and if it is still absent, end on hold via ⓑ below (fail-closed — never proceed to the merge, #96). A
 worktree (`make-worktree.sh`) is not needed at this step — step 3 secures its own.
 `codex-review-gate.sh` is not called at this step.
-- **Check the `## 결정·가정` section — before calling the verifier** (#685). If the PR's `createdAt` is at or after
-  `2026-12-07T00:00:00Z` and the body has no `## 결정·가정` line, or the section is empty, do not merge — skip the verifier and
-  bounce via ⓐ below (`<reason>` = `PR 본문에 ## 결정·가정 절이 없다 — 고른 기본값·뺀 범위·재해석한 수용 기준을 한 줄씩, 없으면 "없음" 을 적어라. 코드는 고치지 마라`;
-  ⓑ when there is no linked issue). `없음` passes. PRs opened earlier skip this check. The section's content is not verifier input.
 - Verdict: BLOCKER → BLOCKER. CLEAN/NIT/WARN → pass (`[P3+]` = NIT is non-blocking).
   Machine comment marker (required): the closeout-verification comment left by `gh pr comment` below must
   include **`<!-- bodat:worker -->` on its last line** — the production/consumption convention, and the

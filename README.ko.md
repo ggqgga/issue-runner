@@ -335,7 +335,7 @@ claude -n verify-runner    # /loop 60m /verify-runner
 claude -n closeout         # /loop 60m /closeout
 ```
 
-세션 이름은 고정이다 — 루프가 다음 루프를 한 줄 메시지로 깨우고, 60분 주기는 신호가 끊겼을 때를 위한 것이다. 규약은 [`references/loop-conventions.md`](references/loop-conventions.md) §11.
+무인 세션에 필요한 권한 설정은 각자 붙인다 — 권한 확인에서 멈추면 루프가 멈춘다. BoDAT 의 `stage-loop` 도 그 레포에서 같은 방식으로 띄운다. 세션 이름은 고정이다 — 루프가 다음 루프를 한 줄 메시지로 깨우고, 60분 주기는 신호가 끊겼을 때를 위한 것이다. 규약은 [`references/loop-conventions.md`](references/loop-conventions.md) §11.
 
 **특정 레포로 스코프 좁히기.** 기본은 계정 전체다. 프로젝트별 루프를 한 세션이 다른 세션의 이슈를 집어가지 않게 돌리려면 세션의 작업 디렉토리에 `.loop/repos` 허용목록(줄당 `owner/repo` 하나)을 둔다. 파일이 없으면 계정 전체.
 
