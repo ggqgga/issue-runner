@@ -195,6 +195,10 @@ Agent(subagent_type: "general-purpose", model: "opus", run_in_background: true,
      (`running` / `queued <n>` / `none`). 겹침 방지는 "직접 호출 금지"(위 첫 불릿)로
      이미 충분하다 — 큐를 거치지 않고 부른 `bin/ci` 만이 테스트 DB·픽스처를 공유해
      양쪽 다 죽인다.
+   - **화면 테스트(`test/system`)도 같은 줄에 세운다(#694).** 꼭 돌려야 하면 파일 단위로, 직접 부르지 말고
+     `~/.claude/skills/issue-runner/scripts/ci-queue.sh exec --root <WT_PATH> -- bin/rails test <파일>` 로(포그라운드 ·
+     `timeout: 600000`). 종료 코드는 명령의 것 그대로다. 툴이 끊으면 차례와 테스트도 함께 끝나므로 1회만 다시 걸어라(결과가
+     남지 않아 `wait` 로 회수할 수 없다). 또 끊기면 PR 본문에 적고 verify-runner 에 맡겨라.
    - 대기가 길 것 같으면(다른 워커 CI 가 앞서 있으면) CI 와 무관한 일(PR 본문 초안·
      9-b 사전 리뷰 준비)을 **먼저 끝내둔 뒤에** 호출하라 — 그 호출 하나가 이번 턴의
      남은 시간을 다 써도 아깝지 않게.

@@ -7,6 +7,7 @@
 #   ci-queue.sh wait <SHA> [--timeout <sec>]
 #   ci-queue.sh forget <SHA>          — 결과 캐시 삭제(플레이크·인프라 실패 뒤 정당한 재실행 통로)
 #   ci-queue.sh busy <DIR>            — DIR 이 실행 중 bin/ci 의 ROOT(안)이면 0 + 그 SHA, 아니면 1 (#586 가드 훅용)
+#   ci-queue.sh exec [--root <DIR>] [--p0] -- <명령…>   — 화면 테스트 같은 무거운 명령을 같은 줄에서 DIR(기본 cwd) 기준으로 (#694)
 #
 # 세 진입점(push 훅 local-ci.sh · 루프 run-local-ci.sh · 세션 직접)이 전부 이걸 거쳐
 # `bin/ci` 를 **박스 전체에서 한 번에 하나만** 돌린다. 워크트리·레포 무관.
@@ -35,10 +36,12 @@
 # run 4=실행 시간 초과 — `bin/ci` 가 CI_RUN_TIMEOUT(lib/constants.sh, 기본 1800s)을 넘기면 자식 프로세스 그룹 전체를
 # TERM(10초 유예 뒤 남으면 KILL)으로 끝내고, 로그 끝 `인프라: 실행 시간 초과` 마커 · status error · result 없이 exit 4 (#611).
 # 근거: 실행권은 박스에 하나라 멈춘 잡 하나가 모든 CI 를 막는다(m2 실측 32분 정지 · 뒤 잡 10건). 정상 잡은 최대 833s.
+# exec: 명령의 종료 코드 그대로(결과 캐시·commit status 없음) · 3=ROOT 부재/큐 쓰기 불가 · 4=실행 시간 초과(stderr 에 `인프라: 실행 시간 초과`) ·
+# 130=중단. 명령 자신이 3·4·130 을 낼 수도 있어 시간 초과는 그 stderr 줄로 가른다.
 # 실행 **도중** ROOT 가 사라지면(워크트리 삭제 — #586) 판정을 버린다: 로그 끝에 `인프라: ROOT 소실` 마커,
 # status error, result 없이 exit 3. 코드 실패로 캐시하면 같은 SHA 의 재실행이 그 가짜 fail 을 dedup 으로 물려받는다.
 # status 출력: `status` = 줄마다 "running <sha> <slug>" / "queued <n> <sha> <slug>",
-#              `status <sha>` = "running" / "queued <n>" / "none".
+#              `status <sha>` = "running" / "queued <n>" / "none". exec 는 <sha> 자리가 exec-<HEAD>, <slug> 뒤에 명령이 붙는다.
 # macOS bash 3.2 대상 — 폴 루프 안은 서브프로세스 없이 파라미터 확장만 쓴다.
 set -u
 
@@ -52,7 +55,7 @@ RUNNING="$QDIR/.running"
 POLL="${CI_QUEUE_POLL:-10}"
 
 usage() {
-  printf 'usage: ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>] [--p0]\n       ci-queue.sh status [<SHA>]\n       ci-queue.sh result <SHA>\n       ci-queue.sh wait <SHA> [--timeout <sec>]\n       ci-queue.sh forget <SHA>\n       ci-queue.sh busy <DIR>\n' >&2
+  printf 'usage: ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>] [--p0]\n       ci-queue.sh status [<SHA>]\n       ci-queue.sh result <SHA>\n       ci-queue.sh wait <SHA> [--timeout <sec>]\n       ci-queue.sh forget <SHA>\n       ci-queue.sh busy <DIR>\n       ci-queue.sh exec [--root <DIR>] [--p0] -- <명령…>\n' >&2
   exit 64
 }
 # 로그 — stderr 와 함께 $CACHE/queue.log 에 append(훅이 nohup 으로 띄운 잡의 stderr 는 버려지므로,
@@ -113,7 +116,8 @@ reap() {
     # 실행권엔 나이 규칙을 두지 않는다 — pid 가 살아 있는 실행 중 잡의 실행권을 뺏으면 다음 잡이 겹쳐
     # 돈다(11c2 테스트가 잡은 결함). pid 재사용으로 굳은 .running 은 그 pid 가 끝나면 풀린다.
     if [ -f "$RUNNING/pid" ]; then
-      alive "$(cat "$RUNNING/pid" 2>/dev/null)" || rm -rf "$RUNNING"
+      # 부모가 SIGKILL 로 죽었어도 감시자가 남은 자식을 끝내는 동안(≤11초)은 풀지 않는다 — 다음 잡이 겹쳐 돈다(#694)
+      alive "$(cat "$RUNNING/pid" 2>/dev/null)" || alive "$(cat "$RUNNING/watchdog" 2>/dev/null)" || rm -rf "$RUNNING"
     elif [ -n "$(find "$RUNNING" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
       rm -rf "$RUNNING"
     fi
@@ -320,6 +324,140 @@ only_normal_waiting() {
   return "$found"
 }
 
+# mise toolchain — shim 을 PATH 앞에(시스템 ruby 로 Gemfile 파싱이 깨지는 것 방지). 부재 시 무해.
+use_mise() {
+  if [ -d "$HOME/.local/share/mise/shims" ]; then
+    PATH="$HOME/.local/share/mise/shims:$PATH"; export PATH
+  fi
+}
+
+# ── 차례(티켓 → 실행권 → 자식) — run 과 exec 가 함께 쓴다. 전역: ROOT SLUG LABEL(로그 머리) TICKET CHILD WATCHDOG TIMED_OUT
+CHILD=""; WATCHDOG=""
+
+# descendants <pid> — 그 pid 와 자손 전부. selenium 은 chromedriver 를 따로 프로세스 그룹으로 띄워 그룹 신호만으론 크롬이 남는다(#694)
+descendants() {
+  ps -axo pid=,ppid= | awk -v r="$1" '{ p[$1] = $2 } END { for (x in p) { q = x; n = 0; while (q != r && (q in p) && n++ < 64) q = p[q]; if (q == r) print x } }'
+}
+# stop_child — 자식 그룹을 TERM(10초 유예 뒤 남으면 KILL)하고, 그룹 밖으로 나간 자손까지 끝낸다.
+# 끝날 때까지 기다린다 — 먼저 실행권이 풀리면 다음 잡이 남은 자식과 겹쳐 돈다(큐가 막으려던 바로 그 동시 실행).
+stop_child() {
+  local pids p i=0
+  pids=$(descendants "$CHILD")
+  kill -TERM -- "-$CHILD" 2>/dev/null
+  while [ "$i" -lt 50 ] && kill -0 -- "-$CHILD" 2>/dev/null; do sleep 0.2; i=$((i + 1)); done
+  kill -KILL -- "-$CHILD" 2>/dev/null
+  for p in $pids; do kill -KILL "$p" 2>/dev/null; done
+}
+cleanup() {
+  if [ -n "$CHILD" ] && alive "$CHILD"; then stop_child; fi
+  [ -n "$WATCHDOG" ] && kill -TERM -- "-$WATCHDOG" 2>/dev/null
+  rm -f "$QDIR/$TICKET"
+  [ "$(cat "$RUNNING/pid" 2>/dev/null)" = "$$" ] && rm -rf "$RUNNING"
+}
+
+# open_ticket <키> <p0|""> [명령 표시] — 티켓을 내고 정리 trap 을 건다. 1=쓸 수 없음
+open_ticket() {
+  if [ -n "$2" ]; then TICKET=$(printf '0x%08x.%010d.%s' "$(date +%s)" "$$" "$1")
+  else TICKET=$(printf '%010d.%010d.%s' "$(date +%s)" "$$" "$1"); fi
+  if ! printf 'slug=%s\n' "$SLUG${3:+ $3}" > "$QDIR/$TICKET" 2>/dev/null; then
+    log "$LABEL 티켓을 쓸 수 없음($QDIR — 권한/디스크?)"; return 1
+  fi
+  trap cleanup EXIT
+  trap 'log "$LABEL 중단(INT/TERM)"; cleanup; exit 130' INT TERM
+}
+
+# wait_turn — 내 티켓이 맨 앞이고 .running 을 내가 만들 때까지 기다린다. 1=티켓 소실
+wait_turn() {
+  while :; do
+    reap
+    if [ ! -f "$QDIR/$TICKET" ]; then log "$LABEL 내 티켓이 사라짐(외부 삭제?) — 포기"; return 1; fi
+    if [ "$(head_ticket)" = "$TICKET" ] && mkdir "$RUNNING" 2>/dev/null; then
+      # ticket·root 를 먼저, pid 를 마지막에 — busy 는 pid 생존으로 "실행 중"을 읽으므로 반쯤 쓴 기록을 못 본다.
+      # (pid 없는 .running 은 reap 이 2분 뒤에야 치우므로 이 몇 ms 의 틈은 안전하다.)
+      printf '%s' "$TICKET" > "$RUNNING/ticket"
+      printf '%s' "$ROOT" > "$RUNNING/root.$$" && mv "$RUNNING/root.$$" "$RUNNING/root"
+      # pid 는 임시 파일 → mv 로 원자 기록(O_TRUNC 직후 빈 파일을 남의 reap 이 "죽음"으로 읽는 창 제거)
+      echo "$$" > "$RUNNING/pid.$$" && mv "$RUNNING/pid.$$" "$RUNNING/pid"
+      return 0
+    fi
+    sleep "$POLL"
+  done
+}
+
+# run_child <명령…> — ROOT 에서 실행 상한(#611) 안에 돌리고 그 종료 코드를 돌려준다. 상한을 넘겼으면 TIMED_OUT=1.
+# CI_QUEUE_HELD = 내 티켓 — 자식이 다시 부른 exec 가 "차례를 이미 쥐었다" 를 안다(cmd_exec).
+run_child() {
+  local limit="${CI_RUN_TIMEOUT:-}" rc=0 tmark="$RUNNING/timeout.$$"   # pid 붙임 — 다음 잡의 .running 에 잘못 써도 그 잡은 자기 이름만 본다
+  TIMED_OUT=""; WATCHDOG=""
+  # 자식은 자기 프로세스 그룹(set -m)으로 — TERM 시 아래 ruby/rails 손자까지 한 번에 죽인다
+  set -m
+  (cd "$ROOT" && CI_QUEUE_HELD="$TICKET" exec "$@") </dev/null &
+  CHILD=$!
+  # 감시자도 자기 그룹이라 정상 종료 시 그룹째 걷어 그 sleep 까지 지운다. 부모가 SIGKILL 로 죽으면(정리 trap 이 안 돈다)
+  # 감시자가 자식을 끝낸다. 상한을 못 읽으면(constants 부재) 상한 없이 돈다(종전 동작).
+  case "$limit" in
+    ''|0|*[!0-9]*) log "$LABEL 실행 상한 없음 — CI_RUN_TIMEOUT 을 읽지 못함('$limit', lib/constants.sh 부재?)" ;;
+    *)
+      ( deadline=$((SECONDS + limit))
+        while [ "$SECONDS" -lt "$deadline" ] && alive "$$"; do sleep 1; done
+        alive "$$" && : > "$tmark"
+        stop_child
+      ) >/dev/null 2>&1 </dev/null &
+      WATCHDOG=$!
+      echo "$WATCHDOG" > "$RUNNING/watchdog" ;;
+  esac
+  set +m
+  wait "$CHILD" || rc=$?
+  CHILD=""
+  if [ -n "$WATCHDOG" ]; then
+    # 초과였으면 감시자가 유예·KILL 을 마칠 때까지(≤10초) 기다려 손자까지 정리되게, 아니면 감시자를 걷는다
+    if [ -f "$tmark" ]; then TIMED_OUT=1; wait "$WATCHDOG" 2>/dev/null; else kill -TERM -- "-$WATCHDOG" 2>/dev/null; fi
+    WATCHDOG=""
+  fi
+  return "$rc"
+}
+
+# exec [--root <DIR>] [--p0] -- <명령…> (#694) — bin/ci 가 아닌 무거운 명령(화면 테스트)도 같은 줄에서 돌린다.
+# 티켓 키는 `exec-<HEAD>` 다 — 맨 SHA 를 쓰면 같은 커밋의 run·wait 이 이 티켓을 자기 bin/ci 로 알고 기다린다.
+cmd_exec() {
+  local p0="" rc=0 start
+  ROOT="$PWD"; REPO=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --root) [ $# -ge 2 ] || usage; ROOT="$2"; shift 2 ;;
+      --p0)   p0=1; shift ;;
+      --)     shift; break ;;
+      *)      usage ;;
+    esac
+  done
+  [ $# -ge 1 ] || usage
+  ROOT=$(cd "$ROOT" 2>/dev/null && pwd -P) || { log "exec ROOT 없음"; return 3; }
+  use_mise
+  # 차례를 쥔 실행의 안쪽이면 바로 — 기다리면 바깥이 끝나지 않아 교착한다. 티켓까지 맞춰 봐서, 바깥이 이미 끝난 뒤
+  # 남은 프로세스(데몬)의 환경변수로는 줄을 건너뛰지 못한다. 상한·정리는 바깥 실행의 것.
+  if [ -n "${CI_QUEUE_HELD:-}" ] && [ "$CI_QUEUE_HELD" = "$(running_ticket)" ] && alive "$(cat "$RUNNING/pid" 2>/dev/null)"; then
+    cd "$ROOT" || return 3
+    exec "$@"
+  fi
+  mkdir -p "$QDIR" 2>/dev/null
+  SLUG=$(slug_of "$ROOT")
+  SHA=$(git -C "$ROOT" rev-parse -q --verify HEAD 2>/dev/null) || SHA=none
+  LABEL="exec-${SHA:0:8}"
+  if [ -z "$p0" ]; then p0_lookup && p0=1; fi
+  open_ticket "exec-$SHA" "$p0" "$(printf '%s' "$*" | tr '\n' ' ')" || return 3
+  log "$LABEL 대기열 등록${p0:+ (P0)}: $(printf '%s' "$*" | tr '\n' ' ') @ $ROOT"
+  wait_turn || return 3
+  [ -d "$ROOT" ] || { log "$LABEL ROOT 사라짐: $ROOT"; return 3; }
+  start=$SECONDS
+  run_child "$@" || rc=$?
+  if [ -n "$TIMED_OUT" ]; then
+    log "$LABEL 인프라: 실행 시간 초과 — ${CI_RUN_TIMEOUT}s 상한(CI_RUN_TIMEOUT) 을 넘겨 종료, 코드 판정이 아니다"
+    return 4
+  fi
+  log "$LABEL 끝 exit $rc ($((SECONDS - start))s)"
+  return "$rc"
+}
+
 cmd_run() {
   [ $# -ge 2 ] || usage
   ROOT="$1"; SHA="$2"; shift 2
@@ -342,10 +480,7 @@ cmd_run() {
   archive_fail_logs "$out" "$SLUG"                      # prune 전에 fail 로그만 보관소로 (#585)
   find "$out" -type f -mtime +7 -delete 2>/dev/null   # 7일 지난 캐시 prune
 
-  # mise toolchain — shim 을 PATH 앞에(시스템 ruby 로 Gemfile 파싱이 깨지는 것 방지). 부재 시 무해.
-  if [ -d "$HOME/.local/share/mise/shims" ]; then
-    PATH="$HOME/.local/share/mise/shims:$PATH"; export PATH
-  fi
+  use_mise
 
   # dedup — 이미 검사됐거나(어느 슬러그든) 같은 SHA 가 큐에 있으면 그 결과를 기다린다(bin/ci 1회).
   # wait 가 2(큐에도 결과도 없음)로 돌아올 때만 내 티켓으로 진행한다.
@@ -363,46 +498,15 @@ cmd_run() {
     *) log "$short 같은 SHA 의 다른 잡을 기다리다 실패(exit $rc)"; return "$rc" ;;
   esac
 
-  if [ -n "$p0" ]; then TICKET=$(printf '0x%08x.%010d.%s' "$(date +%s)" "$$" "$SHA")
-  else TICKET=$(printf '%010d.%010d.%s' "$(date +%s)" "$$" "$SHA"); fi
-  if ! printf 'slug=%s\n' "$SLUG" > "$QDIR/$TICKET" 2>/dev/null; then
-    log "$short 티켓을 쓸 수 없음($QDIR — 권한/디스크?)"; return 3
-  fi
-  CHILD=""; WATCHDOG=""
-  cleanup() {
-    # INT/TERM: bin/ci 자식(서브셸과 그 손자)을 먼저 죽인다 — 부모만 죽고 실행권이 풀리면 다음 잡이
-    # 고아 bin/ci 와 겹쳐 돈다(큐가 막으려던 바로 그 동시 실행).
-    if [ -n "$CHILD" ] && alive "$CHILD"; then kill -TERM -- "-$CHILD" 2>/dev/null || kill -TERM "$CHILD" 2>/dev/null; fi
-    [ -n "${WATCHDOG:-}" ] && kill -TERM -- "-$WATCHDOG" 2>/dev/null
-    rm -f "$QDIR/$TICKET"
-    [ "$(cat "$RUNNING/pid" 2>/dev/null)" = "$$" ] && rm -rf "$RUNNING"
-  }
-  trap cleanup EXIT
-  trap 'log "$short 중단(INT/TERM)"; cleanup; exit 130' INT TERM
+  LABEL="$short"
+  open_ticket "$SHA" "$p0" || return 3
 
   local pos
   pos=$(cmd_status "$SHA"); pos="${pos#queued }"
   post_status pending "로컬 CI 대기열 ${pos}번째"
   log "$short 대기열 ${pos}번째${p0:+ (P0)}"
 
-  # 실행권 — 내 티켓이 맨 앞이고 .running 을 내가 만들었을 때만
-  while :; do
-    reap
-    if [ ! -f "$QDIR/$TICKET" ]; then
-      log "$short 내 티켓이 사라짐(외부 삭제?) — 포기"; post_status error "로컬 CI 대기 중단 — 큐 티켓 소실"
-      return 3
-    fi
-    if [ "$(head_ticket)" = "$TICKET" ] && mkdir "$RUNNING" 2>/dev/null; then
-      # ticket·root 를 먼저, pid 를 마지막에 — busy 는 pid 생존으로 "실행 중"을 읽으므로 반쯤 쓴 기록을 못 본다.
-      # (pid 없는 .running 은 reap 이 2분 뒤에야 치우므로 이 몇 ms 의 틈은 안전하다.)
-      printf '%s' "$TICKET" > "$RUNNING/ticket"
-      printf '%s' "$ROOT" > "$RUNNING/root.$$" && mv "$RUNNING/root.$$" "$RUNNING/root"
-      # pid 는 임시 파일 → mv 로 원자 기록(O_TRUNC 직후 빈 파일을 남의 reap 이 "죽음"으로 읽는 창 제거)
-      echo "$$" > "$RUNNING/pid.$$" && mv "$RUNNING/pid.$$" "$RUNNING/pid"
-      break
-    fi
-    sleep "$POLL"
-  done
+  if ! wait_turn; then post_status error "로컬 CI 대기 중단 — 큐 티켓 소실"; return 3; fi
 
   # 실행권을 쥔 뒤 결과 재확인 — 같은 SHA 를 서브초 간격으로 두 프로세스가 run 하면 dedup 을 둘 다
   # 통과해 티켓이 둘 생긴다. 앞 잡이 끝났으면 그 결과를 쓰고 bin/ci 를 다시 돌리지 않는다.
@@ -449,40 +553,13 @@ cmd_run() {
   post_status pending "bin/ci 실행 중 (로컬)"
   local start verdict dur
   start=$SECONDS
-  # 자식은 자기 프로세스 그룹(set -m)으로 — TERM 시 bin/ci 아래 ruby/rails 손자까지 한 번에 죽인다
-  set -m
-  (cd "$ROOT" && exec bin/ci) >"$out/$SHA.log" 2>&1 &
-  CHILD=$!
-  # 실행 상한(#611) — 멈춘 잡 하나가 박스 실행권을 무기한 쥐지 않게. 감시자도 자기 그룹이라 정상 종료 시
-  # 그룹째 걷어 그 sleep 까지 지운다. 상한을 못 읽으면(constants 부재) 상한 없이 돈다(종전 동작).
-  local limit="${CI_RUN_TIMEOUT:-}" tmark="$RUNNING/timeout.$$"   # pid 붙임 — 부모가 SIGKILL 로 죽어 살아남은 감시자가 다음 잡의 .running 에 표식을 써도 그 잡은 자기 이름만 본다
-  WATCHDOG=""
-  case "$limit" in
-    ''|0|*[!0-9]*) log "$short 실행 상한 없음 — CI_RUN_TIMEOUT 을 읽지 못함('$limit', lib/constants.sh 부재?)" ;;
-    *)
-      ( sleep "$limit"
-        : > "$tmark"
-        kill -TERM -- "-$CHILD" 2>/dev/null
-        i=0
-        while [ "$i" -lt 10 ] && kill -0 -- "-$CHILD" 2>/dev/null; do sleep 1; i=$((i + 1)); done
-        kill -KILL -- "-$CHILD" 2>/dev/null
-      ) >/dev/null 2>&1 &
-      WATCHDOG=$! ;;
-  esac
-  set +m
-  if wait "$CHILD"; then verdict=pass; else verdict=fail; fi
-  CHILD=""
-  if [ -n "$WATCHDOG" ]; then
-    # 초과였으면 감시자가 유예·KILL 을 마칠 때까지(≤10초) 기다려 손자까지 정리되게, 아니면 감시자를 걷는다
-    if [ -f "$tmark" ]; then wait "$WATCHDOG" 2>/dev/null; else kill -TERM -- "-$WATCHDOG" 2>/dev/null; fi
-    WATCHDOG=""
-  fi
+  if run_child bin/ci >"$out/$SHA.log" 2>&1; then verdict=pass; else verdict=fail; fi
   dur=$(( SECONDS - start ))
-  if [ -f "$tmark" ]; then
+  if [ -n "$TIMED_OUT" ]; then
     # 시간 초과 — 원인(무한 재귀·교착 등)과 무관하게 코드 판정이 아니다. ROOT 소실과 같게 결과를 남기지 않는다
     # (같은 SHA 의 재실행이 가짜 fail 을 dedup 으로 물려받지 않게).
-    printf '\n인프라: 실행 시간 초과 — %ss 상한(CI_RUN_TIMEOUT) 을 넘겨 종료, 이 판정은 코드 판정이 아니다(결과 미기록)\n' "$limit" >> "$out/$SHA.log"
-    log "$short 실행 시간 초과(${dur}s, 상한 ${limit}s CI_RUN_TIMEOUT) — 프로세스 그룹 종료, 결과 미기록"
+    printf '\n인프라: 실행 시간 초과 — %ss 상한(CI_RUN_TIMEOUT) 을 넘겨 종료, 이 판정은 코드 판정이 아니다(결과 미기록)\n' "$CI_RUN_TIMEOUT" >> "$out/$SHA.log"
+    log "$short 실행 시간 초과(${dur}s, 상한 ${CI_RUN_TIMEOUT}s) — 프로세스 그룹 종료, 결과 미기록"
     post_status error "로컬 CI 무효 — 실행 시간 초과"
     return 4
   fi
@@ -521,5 +598,6 @@ case "$1" in
   wait)   shift; cmd_wait "$@" ;;
   forget) shift; cmd_forget "$@" ;;
   busy)   shift; cmd_busy "$@" ;;
+  exec)   shift; cmd_exec "$@" ;;
   *)      usage ;;
 esac
