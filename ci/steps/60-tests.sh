@@ -46,7 +46,7 @@ bash scripts/tests/finish-classify.test.sh
 echo "[test] closeout-eligible.sh 후보 필터 — ✅ 를 head SHA 와 대조 (#171)"
 bash scripts/tests/closeout-eligible.test.sh
 
-echo "[test] verify-eligible.sh 큐 순서 — verifying(고아, orphan:true) 먼저 · flow:verify FIFO · harvesting 제외 (#275)"
+echo "[test] verify-eligible.sh 큐 순서 — verifying(고아, orphan:true) 먼저 · flow:verify P0 먼저·FIFO · harvesting 제외 (#275)"
 bash scripts/tests/verify-eligible.test.sh
 
 echo "[test] 네 게이트의 needs-human·hold:* 배제 — 격자 한 벌을 네 SUT 에 전수 적용 (#242)"
