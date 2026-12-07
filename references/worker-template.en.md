@@ -44,15 +44,34 @@ Procedure:
    **If state is CLOSED, terminate immediately as a no-op** — the issue is already
    closed (another worker opened a PR, or it merged). Do nothing and report
    "already CLOSED — no-op". If OPEN, read the body (acceptance-criteria checkboxes)
-   carefully. If the body is too ambiguous to determine
-   an implementation direction, **do not work** — leave a comment starting with
-   `BLOCKED: <reason>` (including your question) on the issue with
-   `gh issue comment`, then finish with the report "BLOCKED: <reason>".
+   carefully. If the issue has a `사람 확인(policy):` comment
+   (`gh issue view <NUM> --repo <REPO> --json comments`), read the **most recent answer** after it
+   and do what it says. An answer is a comment by the repo owner's account that is either a `재심:` carrying the
+   `<!-- policy-review: resumed -->` marker or a human comment without the `<!-- bodat:worker -->` marker.
+   `재심: 사람 몫 유지` is a question, not an answer. A bare number picks an option of the question right before it.
+   **When to stop (#691) — the default is to proceed.** Even if the body is ambiguous or the options
+   diverge, when the choice keeps the issue's goal and can be undone, decide it yourself and proceed;
+   write what you decided and why in the PR body's `## 결정·가정` section (step 10).
+   There are only four cases where you stop for a decision:
+   - the design or the issue's goal has to change
+   - production data has to be deleted, or production configuration changed
+   - it conflicts with a decision the owner (건님) has already made
+   - an operation denied by permissions is indispensable (do not work around it)
+   In one of the four, **do not work** — leave a comment on the issue with `gh issue comment` starting with
+   `BLOCKED: <one line: what stopped you> — 1) <recommended option> (recommended) 2) <option> [3) <option>]`,
+   then finish with the report "BLOCKED: <reason>". The owner must be able to answer with a single number.
+   This rule does not lift any safeguard — step 7 (same failure 3 times), step 9 (CI failing for missing
+   secrets), the conflict-resume round, and any `BLOCKED:` instruction the dispatcher appended to this prompt
+   still stop you. Likewise, when investigation shows **there is nothing to change, so no PR can be opened**,
+   leave the comment `BLOCKED: no change — <evidence · acceptance criteria met and still open>` and finish (the
+   dispatcher settles it in the re-review).
 4. If the issue body has a `## Plan` section, **do not design on your own** —
    follow its task order as written. If the plan conflicts with reality (a named
-   file does not exist, or a premise no longer holds), do not work around it by
+   file does not exist, or a premise no longer holds), apply step 3's stop rule — a mismatch
+   that leaves the goal intact (a moved or renamed file) is followed to the actual code and
+   noted in `## 결정·가정`. If it is one of the four, do not work around it by
    guessing — leave a comment starting with
-   `BLOCKED: plan-reality mismatch — <details>` on the issue with
+   `BLOCKED: plan-reality mismatch — <details> — 1) … (recommended) 2) …` on the issue with
    `gh issue comment`, then finish with the report
    "BLOCKED: plan-reality mismatch — <details>".
 5. Implement with TDD. Follow this discipline:

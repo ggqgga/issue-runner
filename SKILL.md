@@ -138,8 +138,8 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
   확인하라 —
   `gh issue view <num> --repo <repo> --json comments --jq '[.comments[] | select((.body | test("<!--\\s*timebox-grace:")) | not)] | last.body'`
   (timebox 유예 마커 코멘트는 건너뛴다 — 근거: issue-runner-rationale §7) 가 `BLOCKED:` 로 시작하면 워커가
-  사람 개입이 필요해서 멈춘 것이다 (모호 스펙 / 계획-현실 불일치 / 동일 실패 반복): 재디스패치 복귀 대신
-  `$SCRIPTS/transition.sh runner-held <repo> <num> <pr|-> --reason policy --note "<사람이 답해야 할 질문 한 줄>"` 로
+  스스로 진행할 수 없어 멈춘 것이다 (멈추는 네 경우 / 동일 실패 반복 / 변경 없음): 재디스패치 복귀 대신
+  `$SCRIPTS/transition.sh runner-held <repo> <num> <pr|-> --reason policy --note "<멈춘 이유 한 줄 — 1) 추천 선택지(추천) 2) 선택지 [3) 선택지]>"` 로
   `hold:policy` 를 부착하고(claim 해제 포함 — 기계 정지는 사유 라벨 하나만 붙인다, #244), worktree 제거 후
   warn 으로 ④ Report 에 BLOCKED 사유를 올려라(근거: issue-runner-rationale §7).
   BLOCKED 코멘트가 아니면 worktree 제거 후 claim 해제 (재디스패치 가능 상태로 복귀).
@@ -205,15 +205,26 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
   ④ Report 의 warn 에 `(편집 반영됨)` 표기로 옮겨라.
 - `policy_review_due` — `hold:policy` 로 멈춘 지 `RESUME_AFTER_MIN` 이 지났는데 아직 재심을 안 한 건(#155).
   **디스패처가 1회 판정한다**: 이슈의 `<!-- hold-note: policy -->` 코멘트에 적힌 "사람이 답해야 할 질문 한 줄" 을
-  다시 읽고, 그 답이 플랜(`Plans/*.md`)·이슈 본문·검증 사다리에서 나오면 **루프가 답한다** — 답을 코멘트로
-  남기고(`재심: <답> <!-- policy-review: resumed --><!-- bodat:worker -->`)
+  다시 읽고, 그 답이 플랜(`Plans/*.md`)·이슈 본문·검증 사다리에서 나오거나, **이슈의 목표를 바꾸지 않고 되돌릴 수
+  있는 선택이면 루프가 답한다**(#691 — 워커 템플릿 3단계와 같은 기준. 아래 네 경우가 아니면 버그 수정은 멈추지 않는다). 정한 내용과 이유를
+  답에 적고, 재개된 워커가 그것을 PR 본문 `## 결정·가정` 에 옮긴다. **사람 결정으로 남기는 경우는 넷이다**:
+  ⑴ 설계나 이슈 목표를 바꿔야 함 ⑵ 운영 데이터 삭제나 운영 설정 변경 ⑶ 건님이 이미 정한 결정과 충돌
+  ⑷ 권한으로 거부된 조작이 꼭 필요함(우회하지 않는다). **안전장치가 건 홀드는 이 새 기준으로 풀지 않는다** — 보수 횟수·
+  재개 상한, 동일 실패 반복, 시크릿 부재 CI 실패, 충돌·사다리 재개와 `reland` 의 `BLOCKED:`, 미러 불일치,
+  closeout·verify-runner 의 보류(머지 관문)는 종전대로 플랜·이슈 본문·사다리에 답이 있을 때만 재개하고, 연결 이슈
+  없는 PR 은 아래대로 재개하지 않는다. 재개한 건이 **같은 질문으로 다시 멈췄으면** 또 재개하지 말고 사람 몫으로
+  남긴다(무한 왕복 방지). `BLOCKED: 변경 없음` 인데 PR 이 없고 수용 기준이 모두 근거로 채워졌으면
+  재개 대신 닫는다 — `gh issue close <issue> --repo <repo>` 가 **성공한 뒤에만** 근거를
+  `재심: 닫음 — <근거> <!-- policy-review: resumed --><!-- bodat:worker -->` 로 남긴다(닫기가 실패하면 마커 없이
+  ④ Report warn 한 줄 — 다음 스윕이 다시 낸다. 재개 n 에 센다. 남은 수용 기준이 있으면 닫지 않는다).
+  재개는 답을 코멘트로 남기고(`재심: <답> <!-- policy-review: resumed --><!-- bodat:worker -->`)
   `$SCRIPTS/transition.sh verify-redispatch <repo> <issue> <pr|->` 로 재개(needs-human·hold:* 해제, agent-ready
   유지 → 이번 틱 ③ 후보. 그 전이는 이슈에 반송 표식 `verify:반송` 도 붙인다 — 게이트가 아니라 목록 표식이라
-  후보 자격은 그대로고, 다음 claim 이 뗀다, #577). 답이 정말 사람 결정이면 **전이가 먼저다** —
+  후보 자격은 그대로고, 다음 claim 이 뗀다, #577). 답이 사람 결정이면 **전이가 먼저다** —
   `$SCRIPTS/transition.sh policy-kept <repo> <issue> <pr|->` 로 `needs-human` 을 PR·이슈 양쪽에 붙이고(#244 —
   루프가 `needs-human` 을 붙이는 유일한 자리다. `hold:policy` 는 사유로 남는다), 그 전이가 **exit 0 `ok` 로
-  끝난 뒤에만** `재심: 사람 몫 유지 — <이유 한 줄> <!-- policy-review: kept --><!-- bodat:worker -->` 코멘트를
-  남긴다. **순서가 계약이다**(#244, 근거: issue-runner-rationale §11). 전이가 **비0이면 마커 코멘트를 올리지
+  끝난 뒤에만** `재심: 사람 몫 유지 — <멈춘 이유 한 줄 — 1) 추천 선택지(추천) 2) 선택지 [3) 선택지]> <!-- policy-review: kept --><!-- bodat:worker -->`
+  코멘트를 남긴다(건님이 번호로 답한다). **순서가 계약이다**(#244, 근거: issue-runner-rationale §11). 전이가 **비0이면 마커 코멘트를 올리지
   말고** ④ Report 에 `BLOCKED: 전이 실패 policy-kept #<이슈>(exit N)` 한 줄만 남겨라. exit 코드별 뜻과 조치는
   `references/state-machine.md` 의 「전이 실패의 공통 규칙」 이 SSOT 다 — 여기서 다시 적지 않는다. 이 자리에서만
   다른 것은 **마커 처분** 하나다: exit 0 이면 마커를 남기고, 비0이면 남기지 않는다. **마커가 남은 건만 두 번
@@ -266,7 +277,7 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
 `N=$($SCRIPTS/attempt-counter.sh <repo> <pr> repair-count)` 로 회차를 읽는다(마커 없으면 `0`,
 **exit 2 = 조회 실패 → 이번 틱엔 이 PR 의 보수를 건너뛴다**. 0 으로 읽으면 상한이 리셋된다, #444).
 N ≥ `MAX_REPAIRS_PER_PR` 이면 **보수를 디스패치하지 않는다** — 이슈에
-`$SCRIPTS/transition.sh runner-held <repo> <num> <pr> --reason policy --note "<질문 한 줄>"` 로 `hold:policy`
+`$SCRIPTS/transition.sh runner-held <repo> <num> <pr> --reason policy --note "<멈춘 이유 한 줄 — 1) 추천 선택지(추천) 2) 선택지>"` 로 `hold:policy`
 를 PR·이슈 양쪽에 부착하고 warn 으로 ④ Report 에 올려라(기계 정지는 사유 라벨 하나만, #244). N 이 상한 미만이면
 보수 에이전트를 디스패치하면서 `$SCRIPTS/attempt-counter.sh <repo> <pr> repair-count --bump` 로 회차를 올린다
 (마커 갱신·부재 시 본문 끝 추가·나머지 본문 무손상은 스크립트가 한다. **exit 2 면 회차가 안 올라갔다** — 그
@@ -332,7 +343,7 @@ harvesting 과 동형). issue-runner 는 `flow:verify` PR 의 CI 도 손대지 �
    **집지 않기로 판단했으면 스킵이 아니라 전이다 (#493).** 위 같은-모듈 미룸 밖의 이유(스펙이
    서지 않음·중복·정책 결정 필요)로 후보를 집지 않기로 했으면 그 판단을 라벨 없이 두지
    않는다 — 그 자리에서
-   `$SCRIPTS/transition.sh runner-held <repo> <num> - --reason policy --note "<안 집는 사유 + 사람이 답할 질문 한 줄>"`
+   `$SCRIPTS/transition.sh runner-held <repo> <num> - --reason policy --note "<안 집는 사유 한 줄 — 1) 추천 선택지(추천) 2) 선택지>"`
    로 `hold:policy` 를 붙인다(미claim·PR 없음 이슈에 그대로 성립한다 — `-` 는 정식 형태이고 없는
    `agent:claimed` 제거는 무해하다. 사유 코멘트는 전이가 남긴다. `needs-human` 을 손으로 붙이지 마라 —
    #244, 재심이 "사람 몫 유지" 로 끝날 때 `policy-kept` 가 붙인다. `hold:hardware` 는 일부러 없다).

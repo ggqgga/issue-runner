@@ -161,9 +161,9 @@ Run `$SCRIPTS/reconcile.sh` and handle each event:
   all, check the issue's latest comment **before** releasing the claim —
   `gh issue view <num> --repo <repo> --json comments --jq '[.comments[] | select((.body | test("<!--\\s*timebox-grace:")) | not)] | last.body'`
   (timebox reprieve markers are skipped — rationale §7). If it starts with `BLOCKED:`, the worker stopped because
-  human intervention is needed (ambiguous spec / plan-reality mismatch / same failure repeating): instead of
+  it cannot proceed on its own (the four stop cases / same failure repeating / no change): instead of
   returning the issue to a re-dispatchable state, attach the `hold:policy` label with
-  `$SCRIPTS/transition.sh runner-held <repo> <num> <pr|-> --reason policy --note "<the one-line question a human must answer>"`
+  `$SCRIPTS/transition.sh runner-held <repo> <num> <pr|-> --reason policy --note "<one line: why it stopped — 1) recommended option (recommended) 2) option [3) option]>"`
   (this also releases the claim — a machine stop carries the reason label only, #244), remove the worktree, and
   surface the BLOCKED reason as a warn in ④ Report (rationale §7). If the latest comment is not a BLOCKED comment,
   remove the worktree and release the claim (returning the issue to a re-dispatchable state).
@@ -239,17 +239,34 @@ stripping a bare `needs-human`) belongs to the script (rationale §9·§10). Per
 - `policy_review_due` — an issue parked with `hold:policy` for longer than `RESUME_AFTER_MIN` that
   has not been re-reviewed yet (#155). **The dispatcher judges it once**: re-read the one-line
   question in the issue's `<!-- hold-note: policy -->` comment; if the answer can be found in the
-  plan (`Plans/*.md`), the issue body, or the verification ladder, **the loop answers** — leave the
-  answer as a comment (`재심: <answer> <!-- policy-review: resumed --><!-- bodat:worker -->`) and
+  plan (`Plans/*.md`), the issue body, or the verification ladder, **or the choice keeps the issue's
+  goal and can be undone, the loop answers** (#691 — the same rule as worker template step 3; outside the
+  four cases below, a bug fix does not stop). Put what you decided and why in the answer; the resumed worker carries it into
+  the PR body's `## 결정·가정`. **It stays a human decision in four cases**: ⑴ the design or the
+  issue's goal has to change ⑵ production data has to be deleted, or production configuration changed
+  ⑶ it conflicts with a decision the owner (건님) has already made ⑷ an operation denied by
+  permissions is indispensable (do not work around it). **This new rule does not lift a hold set by a
+  safeguard** — the repair and resume caps, same failure repeating, CI failing for missing secrets,
+  a `BLOCKED:` from a conflict/ladder resume or a `reland` issue, mirror mismatch, and
+  closeout/verify-runner holds (merge gates) resume, as before, only when the plan, issue body or
+  ladder has the answer, and a PR with no linked issue is never resumed (below). If a resumed issue
+  **stops again on the same question**, do not resume it again — leave it to a human (no endless round-trips). If it is `BLOCKED: no change`
+  (`변경 없음`), has no PR, and every acceptance criterion is met with evidence, close it instead of
+  resuming — **only after** `gh issue close <issue> --repo <repo>` **succeeds**, leave the evidence as
+  `재심: 닫음 — <evidence> <!-- policy-review: resumed --><!-- bodat:worker -->` (if closing fails, no
+  marker and one warn line in ④ Report — the next sweep re-emits it; count it in resumed n; do not
+  close while a criterion is open).
+  To resume, leave the answer as a comment (`재심: <answer> <!-- policy-review: resumed --><!-- bodat:worker -->`) and
   resume with `$SCRIPTS/transition.sh verify-redispatch <repo> <issue> <pr|->` (clears
   needs-human/hold:*, keeps agent-ready → a ③ candidate this tick; that transition also attaches
   the bounce marker `verify:반송` to the issue — a list marker, not a gate, so eligibility is
-  unchanged and the next claim removes it, #577). If it truly is a human
+  unchanged and the next claim removes it, #577). If it is a human
   decision, **the transition comes first** — run
   `$SCRIPTS/transition.sh policy-kept <repo> <issue> <pr|->` to attach `needs-human` to the PR
   and the issue (#244 — the only place the loop attaches it; `hold:policy` stays as the reason),
   and **only after that transition ends with exit 0 `ok`** leave
-  `재심: 사람 몫 유지 — <one-line reason> <!-- policy-review: kept --><!-- bodat:worker -->`.
+  `재심: 사람 몫 유지 — <one line: why it stopped — 1) recommended option (recommended) 2) option [3) option]> <!-- policy-review: kept --><!-- bodat:worker -->`
+  (the owner answers with a number).
   **The order is the contract** (#244, rationale §11).
   If the transition exits non-zero, **do not post the marker comment**; leave one line
   `BLOCKED: 전이 실패 policy-kept #<issue>(exit N)` in ④ Report instead. What each exit code means and what to do
@@ -313,7 +330,7 @@ read the attempt count with `N=$($SCRIPTS/attempt-counter.sh <repo> <pr> repair-
 (`0` when the marker is absent; **exit 2 = lookup failed → skip this PR's repair for
 this tick**, since reading it as 0 would reset the cap, #444).
 If N ≥ `MAX_REPAIRS_PER_PR`, **do not dispatch a repair** — attach the `hold:policy` label to the PR and the issue
-with `$SCRIPTS/transition.sh runner-held <repo> <num> <pr> --reason policy --note "<one-line question>"` and
+with `$SCRIPTS/transition.sh runner-held <repo> <num> <pr> --reason policy --note "<one line: why it stopped — 1) recommended option (recommended) 2) option>"` and
 surface it as a warn in ④ Report (a machine stop carries the reason label only, #244). If N is below the cap,
 dispatch the maintenance agent and at the same time bump the counter with
 `$SCRIPTS/attempt-counter.sh <repo> <pr> repair-count --bump` (the script rewrites the marker, appends it at the
@@ -390,7 +407,7 @@ A `harvesting` event = closeout is in progress → **leave it alone** (no repair
    **Deciding not to pick is a transition, not a skip (#493).** If you decide not to pick a
    candidate for any reason other than the same-module deferral above (spec not settled ·
    duplicate · policy decision needed), do not leave that judgment label-less — right there run
-   `$SCRIPTS/transition.sh runner-held <repo> <num> - --reason policy --note "<why not picked + the one-line question a human must answer>"`
+   `$SCRIPTS/transition.sh runner-held <repo> <num> - --reason policy --note "<one line: why not picked — 1) recommended option (recommended) 2) option>"`
    to attach `hold:policy` (this holds as-is for an unclaimed issue with no PR — `-` is the
    official form and removing an absent `agent:claimed` is harmless. The transition leaves the
    reason comment. Never attach
