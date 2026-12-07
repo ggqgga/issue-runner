@@ -6,7 +6,7 @@
 #   - 같은 워크트리에서 `bin/rails test` → 병렬 테스트가 시작 시 test DB 를 비워 CI 의 픽스처 소실·잠금
 #   - CI 도중 커밋·HEAD 이동 → 실시간 HEAD 를 읽는 테스트 불일치, 테스트 중인 파일이 바뀜
 #   - CI 도중 `git worktree remove --force` → 실행 중 ROOT 삭제
-# 큐(scripts/ci-queue.sh)는 bin/ci 끼리만 줄 세운다. 이 훅이 그 밖의 세션 동작을 같은 ROOT 에서 막는다.
+# 큐(scripts/ci-queue.sh)는 bin/ci 와 `exec` 로 부른 명령(화면 테스트, #694)끼리만 줄 세운다. 이 훅이 그 밖의 세션 동작을 같은 ROOT 에서 막는다.
 #
 # 막는 것(대상 디렉터리가 실행 중 CI 의 ROOT 안일 때만 — `ci-queue.sh busy`):
 #   ⑴ 테스트 실행: `rails test…`·`rails t`(bin/rails·bundle exec 포함) · `rake test` · `bin/ci`
@@ -44,6 +44,7 @@ ANY_RE="$TEST_RE|$HEAD_RE|$RM_RE"
 # 구간 판정용 — git 은 구간 맨 앞(명령 자리)에 있을 때만 센다: `printf 'git commit'`·`git log --format='git commit'` 는 인자다
 HEAD_SEG="^[[:space:]]*$HEAD_RE"
 RM_SEG="^[[:space:]]*$RM_RE"
+EXEC_SEG='^[[:space:]]*[^[:space:]]*ci-queue\.sh[[:space:]]+exec[[:space:]]'
 [[ $cmd =~ $ANY_RE ]] || exit 0
 
 [ -n "$base" ] && [ -d "$base" ] || base=$PWD
@@ -69,6 +70,13 @@ lead=$(lead_cd_path "$cmd")
 block() {  # <대상> <무엇>
   local sha
   sha=$("$S/ci-queue.sh" busy "$1" 2>/dev/null) || return 0
+  # exec(#694)는 결과 캐시가 없어 wait 으로 기다릴 수 없다 — status 로 안내
+  case "$sha" in
+    exec-*)
+      printf '⛔ 화면 테스트 등 실행 중 — %s 에서 ci-queue.sh exec 명령이 돌고 있습니다. 같은 워크트리에서 %s 을(를) 하면 그 테스트가 환경 원인으로 깨집니다(#586·#694).\n끝난 뒤 다시 실행하세요. 끝났는지 확인: %s status %s (none 이면 끝남)\n' \
+        "$1" "$2" "$S/ci-queue.sh" "$sha" >&2
+      exit 2 ;;
+  esac
   printf '⛔ 로컬 CI 실행 중 — %s 에서 bin/ci(%s)가 돌고 있습니다. 같은 워크트리에서 %s 을(를) 하면 CI 가 코드와 무관한 환경 원인으로 깨집니다(#586).\n끝난 뒤 다시 실행하세요. 기다리기: 이 명령을 Bash run_in_background=true 로 → %s wait %s\n' \
     "$1" "${sha:0:8}" "$2" "$S/ci-queue.sh" "$sha" >&2
   exit 2
@@ -80,7 +88,8 @@ block() {  # <대상> <무엇>
 segs=$(printf '%s\n' "$cmd" | awk '{ gsub(/&&|\|\||;|\|/, "\n"); print }')
 while IFS= read -r seg; do
   [[ $seg =~ $ANY_RE ]] || continue
-  [[ $seg =~ $TEST_RE ]] && block "$dir" "테스트 실행"
+  # `ci-queue.sh exec -- <테스트>` 는 줄을 서므로 겹치지 않는다 — 막지 않는다(#694)
+  [[ $seg =~ $TEST_RE ]] && ! [[ $seg =~ $EXEC_SEG ]] && block "$dir" "테스트 실행"
   gdir=$dir
   gitc=$(git_c_path "$seg")
   [ -n "$gitc" ] && gdir=$(resolve_path "$gitc" "$dir")

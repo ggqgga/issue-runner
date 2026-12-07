@@ -3,7 +3,7 @@
 # 박스 전역 티켓 락(FIFO)의 계약을 결정적으로 검증한다(Plans/ci-queue.md, #127):
 #   단독 pass/fail · 두 잡 직렬(무겹침·순서) · HEAD 이동 폐기 · ROOT 부재 · 죽은 티켓 회수 ·
 #   result dedup · 같은 SHA 중복 발급 없음 · status 출력 · 훅의 cwd + `cd X &&` ROOT 파싱 ·
-#   미커밋 변경 폐기·git status 실패(#640) · P0 앞세우기(#692).
+#   미커밋 변경 폐기·git status 실패(#640) · P0 앞세우기(#692) · exec 로 다른 명령도 같은 줄(#694).
 # bats 미도입 레포 — finish-classify.test.sh 와 같은 순수 bash assert 관행.
 set -uo pipefail
 
@@ -578,6 +578,66 @@ grep -q "${S17:0:8} 실행 시간 초과" "$HOME/.claude/.local-ci/queue.log" &&
 rc=0; wait $p18 || rc=$?
 assert_eq "시간 초과 뒤 다음 티켓 pass" "$rc" 0
 assert_file "다음 티켓 result" "$HOME/.claude/.local-ci/$SL18/$S18.result"
+
+echo "[ci-queue exec] 17) bin/ci 와 겹치지 않고 status 에 보인다 · 결과 캐시 무기록 · P0 exec 는 일반 bin/ci 를 앞지른다 (#694)"
+EX=$(make_repo ex); EXS=$(head_of "$EX"); git -C "$EX" checkout -q -b agent/issue-7
+EN=$(make_repo en); ENS=$(head_of "$EN")
+# gh 스텁 — 이슈 #7 만 P0(12절이 스텁을 바꿔 놓았다)
+cat > "$TMP/stub/gh" <<'STUB'
+#!/bin/sh
+case "$*" in *"issue(number:7)"*) echo '{"data":{"repository":{"pullRequests":{"nodes":[]},"issue":{"state":"OPEN","labels":{"nodes":[{"name":"P0"}]}}}}}' ;; esac
+exit 0
+STUB
+p0_hold eh
+"$SUT" run "$EN" "$ENS" >/dev/null 2>&1 & pen=$!
+wait_status "$ENS" "queued 1"
+rm -f "$TMP/exec-go"
+"$SUT" exec --root "$EX" -- sh -c 'echo "start exec" >> "$CI_LOG"; while [ ! -f "$1" ]; do sleep 0.2; done; echo "end exec" >> "$CI_LOG"; pwd -P; exit 7' _ "$TMP/exec-go" >"$TMP/exec.out" 2>/dev/null & pex=$!
+wait_status "exec-$EXS" "queued 1"
+assert_eq "exec 대기(P0 라 일반보다 앞)" "$("$SUT" status "exec-$EXS")|$("$SUT" status "$ENS")" "queued 1|queued 2"
+touch "$TMP/release"
+wait_status "exec-$EXS" running
+assert_eq "exec 실행 중 status 줄" "$("$SUT" status | grep '^running ' | cut -d' ' -f1-4)" "running exec-$EXS $(slug_of "$EX") sh"
+# 같은 ROOT 의 테스트는 가드가 막되, 줄을 서는 exec 는 통과 — 차단 안내는 결과가 남는 bin/ci 의 wait 이 아니라 status
+rc=0; guard "$EX" "bin/rails test" || rc=$?
+assert_eq "가드 exec 중 테스트 차단 + status 안내" "$rc $(grep -c 'ci-queue.sh status' "$TMP/guard.err") $(grep -c ' wait ' "$TMP/guard.err")" "2 1 0"
+rc=0; guard "$EX" "$SUT exec -- bin/rails test:system" || rc=$?
+assert_eq "가드 exec 로 줄 서는 테스트는 통과" "$rc" 0
+touch "$TMP/exec-go"
+rc=0; wait $pex || rc=$?
+wait $pen $HOLD_PID
+assert_eq "exec 종료 코드 · ROOT 에서 실행" "$rc $(cat "$TMP/exec.out")" "7 $(cd "$EX" && pwd -P)"
+assert_eq "exec 무겹침·순서" "$(awk '{print $1, $2}' "$CI_LOG" | tr '\n' ' ')" "start eh end eh start exec end exec start en end en "
+assert_eq "exec 결과 캐시 없음" "$(find "$HOME/.claude/.local-ci" -name "*$EXS*" | wc -l | tr -d ' ')" 0
+
+echo "[ci-queue exec] 18) 차례를 쥔 실행 안의 exec 는 바로 돈다 — exec 안 · bin/ci 안 (#694)"
+NS=$(make_repo ns)
+printf '#!/bin/sh\nexec "%s" exec -- sh -c "exit 5"\n' "$SUT" > "$NS/bin/ci"
+rc=0; CI_RUN_TIMEOUT=10 "$SUT" exec --root "$NS" -- bin/ci >/dev/null 2>&1 || rc=$?
+assert_eq "exec 안의 exec" "$rc" 5
+git -C "$NS" -c user.name=t -c user.email=t@t commit -q -am nested
+rc=0; CI_RUN_TIMEOUT=10 "$SUT" run "$NS" "$(head_of "$NS")" >/dev/null 2>&1 || rc=$?
+assert_eq "bin/ci 안의 exec(fail 판정이지 시간 초과 4 가 아니다)" "$rc" 1
+
+echo "[ci-queue exec] 19) 중단(TERM·KILL)·시간 초과 — 차례가 풀리고 따로 그룹을 만든 손자(크롬 모양)까지 끝난다 (#694)"
+# 자식 + 자기 프로세스 그룹으로 나간 손자. 초 값에 $$ 를 넣어 다른 박스 프로세스와 안 섞이게(LC_ALL=C — 한글 인자가 있으면 pgrep 이 오류로 빈 결과를 낸다)
+STUCK="set -m; sleep 40.$$ & set +m; sleep 41.$$"
+stuck() { LC_ALL=C pgrep -f "^sleep 4[01]\.$$\$" >/dev/null; }
+gone() { local i=0; while stuck && [ $i -lt 75 ]; do sleep 0.2; i=$((i + 1)); done; ! stuck; }
+for how in TERM KILL timeout; do
+  limit=60; [ "$how" = timeout ] && limit=5
+  CI_RUN_TIMEOUT=$limit "$SUT" exec --root "$EX" -- bash -c "$STUCK" >/dev/null 2>&1 & pex=$!
+  wait_status "exec-$EXS" running
+  i=0; while [ "$(LC_ALL=C pgrep -f "^sleep 4[01]\.$$\$" | wc -l | tr -d ' ')" != 2 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  [ $i -lt 100 ] && ok || bad "$how 준비 — 자식·손자 둘이 떠야 한다"
+  want=4
+  case "$how" in TERM) kill -TERM $pex; want=130 ;; KILL) kill -KILL $pex; want=137 ;; esac
+  rc=0; wait $pex 2>/dev/null || rc=$?
+  assert_eq "$how exit" "$rc" "$want"
+  gone && ok || { bad "$how 뒤 자식이 살아 있다"; LC_ALL=C pkill -KILL -f "^sleep 4[01]\.$$\$"; }
+  rc=0; CI_RUN_TIMEOUT=10 "$SUT" exec --root "$EX" -- true >/dev/null 2>&1 || rc=$?
+  assert_eq "$how 뒤 다음 차례 · 큐 비움" "$rc $(ls -A "$QDIR" | wc -l | tr -d ' ')" "0 0"
+done
 
 echo "ci-queue: $pass passed, $fail failed"
 [ "$fail" = 0 ]

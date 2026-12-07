@@ -260,7 +260,7 @@ ln -s ~/Projects/refs/issue-runner/skills/closeout     ~/.claude/skills/closeout
 
 > **Homebrew cask 의 Codex 0.153+:** cask 는 `codex-code-mode-host` 를 동봉하지만 `/opt/homebrew/bin` 엔 `codex` 만 링크한다. 호스트가 `PATH` 에 없으면 `codex exec review` 의 도구 호출마다 "code-mode host" 협상 타임아웃 ~45초가 붙는다(100줄 리뷰가 7분). 한 번만 링크: `ln -sf /opt/homebrew/Caskroom/codex/<ver>/bin/codex-code-mode-host /opt/homebrew/bin/`. `features.code_mode_host` 는 끄지 말 것 — 리뷰 모드에 실행 도구가 없어져 눈감은 CLEAN 을 낸다(게이트는 그 문구를 잡아 fail-closed).
 
-**`bin/ci` 는 머신 전체에서 한 번에 하나.** push 훅·루프의 `run-local-ci.sh`·세션 직접 호출 — 모든 진입점이 `scripts/ci-queue.sh` 를 거친다. 데몬 없는 티켓 락: 티켓은 `~/.claude/.local-ci/.queue/` 에, 맨 앞(`P0` 먼저, 그다음 오래된 순)의 살아 있는 티켓이 `mkdir .running` 에 성공하면 실행, 죽은 PID 는 지나가는 대기자가 치운다. 호출자가 `--p0` 를 주거나, 브랜치의 열린 PR·그 PR 이 닫는 이슈·브랜치 이름에 든 번호의 열린 이슈에 `P0` 라벨이 있으면 `P0` 티켓이다(조회가 실패하거나 느리면 일반 티켓). 실행 중인 `bin/ci` 는 끊지 않는다. 워크트리 둘(또는 세션 둘)이 잇달아 push 해도 같은 테스트 DB 를 물거나 박스를 포화시키지 않는다 — 두 번째는 자기 차례를 기다린다. 차례가 왔을 때 레포 HEAD 가 이미 움직였으면 폐기(exit 2) — 새 push 가 자기 티켓을 쥐고 있다. `bin/ci` 가 **도는 도중** ROOT 가 사라지면(워크트리 삭제) 판정을 남기지 않는다: 로그 끝에 `인프라: ROOT 소실`, commit status 는 `error`, `run` 은 exit 3 — fail 로 캐시하면 같은 SHA 의 재실행이 그 가짜 fail 을 물려받는다.
+**`bin/ci` 는 머신 전체에서 한 번에 하나.** push 훅·루프의 `run-local-ci.sh`·세션 직접 호출 — 모든 진입점이 `scripts/ci-queue.sh` 를 거친다. 데몬 없는 티켓 락: 티켓은 `~/.claude/.local-ci/.queue/` 에, 맨 앞(`P0` 먼저, 그다음 오래된 순)의 살아 있는 티켓이 `mkdir .running` 에 성공하면 실행, 죽은 PID 는 지나가는 대기자가 치운다. 호출자가 `--p0` 를 주거나, 브랜치의 열린 PR·그 PR 이 닫는 이슈·브랜치 이름에 든 번호의 열린 이슈에 `P0` 라벨이 있으면 `P0` 티켓이다(조회가 실패하거나 느리면 일반 티켓). 실행 중인 `bin/ci` 는 끊지 않는다. 워크트리 둘(또는 세션 둘)이 잇달아 push 해도 같은 테스트 DB 를 물거나 박스를 포화시키지 않는다 — 두 번째는 자기 차례를 기다린다. 차례가 왔을 때 레포 HEAD 가 이미 움직였으면 폐기(exit 2) — 새 push 가 자기 티켓을 쥐고 있다. `bin/ci` 가 **도는 도중** ROOT 가 사라지면(워크트리 삭제) 판정을 남기지 않는다: 로그 끝에 `인프라: ROOT 소실`, commit status 는 `error`, `run` 은 exit 3 — fail 로 캐시하면 같은 SHA 의 재실행이 그 가짜 fail 을 물려받는다. 화면 테스트(`test:system`)도 `exec` 로 같은 줄에 선다(#694) — 이미 차례를 쥔 실행 안에서 부른 `exec` 는 바로 돈다.
 
 ```bash
 scripts/ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo owner/repo] [--p0]   # 등록 + 실행(블록; 0 pass · 1 fail · 2 폐기 · 3 ROOT 없음 · 4 실행 시간 초과)
@@ -268,6 +268,7 @@ scripts/ci-queue.sh status [<SHA>]                                          # ru
 scripts/ci-queue.sh wait <SHA> [--timeout <sec>]                            # 판정까지 블록 — run_in_background 로 띄우면 끝날 때 세션이 깨어난다
 scripts/ci-queue.sh forget <SHA>                                            # 캐시된 판정 삭제(플레이크·인프라 실패) — 다음 run 이 다시 돈다
 scripts/ci-queue.sh busy <DIR>                                              # DIR 이 실행 중 bin/ci 의 ROOT 안이면 0 + SHA, 아니면 1 (guard-ci-root.sh)
+scripts/ci-queue.sh exec [--root <DIR>] [--p0] -- <cmd…>                    # 화면 테스트 같은 무거운 명령을 같은 줄에서 실행 — 종료 코드 그대로, 캐시 없음(3 ROOT 없음 · 4 실행 시간 초과)
 ```
 
 ```bash

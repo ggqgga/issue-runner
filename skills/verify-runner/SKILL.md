@@ -178,7 +178,10 @@ head 가 기본값 `agent/issue-<issue>` 가 **아닐 때만** 준다. `<issue>`
 
 **2. E2E (test:system).** 레포가 시스템 테스트를 가지면(예 Rails: `test/system/`) worktree
 에서 실행한다. Rails 기준:
-`cd <wt> && bin/rails tailwindcss:build 2>/dev/null; bin/rails test:system`
+`cd <wt> && bin/rails tailwindcss:build 2>/dev/null; $SCRIPTS/ci-queue.sh exec --root <wt> -- bin/rails test:system`
+(`exec` 은 `bin/ci` 와 같은 머신 전역 줄에서 차례를 기다린다(#694) — 화면 테스트를 직접 부르지 말고, 대기가 길 수 있으니
+`run_in_background` 로 띄워 종료를 기다린다. 종료 코드는 명령의 것 그대로. stderr 에 `인프라: 실행 시간 초과`(exit 4)나 exit 3·130 이면
+테스트 판정이 아니라 **미실행**이다 — 1회 다시 걸고 또 그러면 flake_retry.)
 (에셋 미빌드면 레이아웃 렌더가 깨져 전건 error — tailwind 선빌드 필수. 레포가
 tailwind 아니면 이 줄 생략.) 시스템 테스트 디렉토리가 없으면 이 단계는 **skip**하고
 E2E=pass 로 간주(코멘트에 `E2E: 해당 없음` 명시).
@@ -188,8 +191,8 @@ E2E=pass 로 간주(코멘트에 `E2E: 해당 없음` 명시).
   의 칸 ②(`zdev_` 프로필)를 시도하고, ③-dev(dev 워커)가 필요한 줄은 **2-b 의 ①b 잠금 안에서** 시도한 뒤(무장이 m2 dev
   DB 라 잠금 밖에서 하지 않는다) 그 결과(시도한 칸·명령·실패 출력 마지막 20줄)를 코멘트에 인용한다.
 - **실패 시 플레이크 판별 (자기포화 방어, #981 — 근거 §9).** 스위트 실패 시 **곧바로
-  진짜 실패로 판정하지 말고**: 실패한 테스트 **파일만 단독 재실행**한다(`bin/rails test
-  <실패파일>`). ⓐ 단독 통과 → 자기포화 플레이크로 간주하고 스위트를 **1회 재실행**;
+  진짜 실패로 판정하지 말고**: 실패한 테스트 **파일만 단독 재실행**한다(`$SCRIPTS/ci-queue.sh exec --root <wt> --
+  bin/rails test <실패파일>`). ⓐ 단독 통과 → 자기포화 플레이크로 간주하고 스위트를 **1회 재실행**;
   재실행도 (다른 테스트에서) 실패하면 같은 파일-단독 확인을 반복하되, **스위트를
   최대 3회**까지만 돌린다(무한 금지). 3회 내 모든 실패가 매번 단독-통과면 E2E=pass
   (플레이크 소진)로 코멘트에 `E2E: pass (자기포화 플레이크 n건 단독 재확인)` 명시.
