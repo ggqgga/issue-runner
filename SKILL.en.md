@@ -240,20 +240,22 @@ stripping a bare `needs-human`) belongs to the script (rationale §9·§10). Per
   has not been re-reviewed yet (#155). **The dispatcher judges it once**: re-read the one-line
   question in the issue's `<!-- hold-note: policy -->` comment; if the answer can be found in the
   plan (`Plans/*.md`), the issue body, or the verification ladder, **or the choice keeps the issue's
-  goal and can be undone, the loop answers** (#691 — the same rule as worker template step 3; a bug
-  fix does not stop). Put what you decided and why in the answer; the resumed worker carries it into
+  goal and can be undone, the loop answers** (#691 — the same rule as worker template step 3; outside the
+  four cases below, a bug fix does not stop). Put what you decided and why in the answer; the resumed worker carries it into
   the PR body's `## 결정·가정`. **It stays a human decision in four cases**: ⑴ the design or the
   issue's goal has to change ⑵ production data has to be deleted, or production configuration changed
   ⑶ it conflicts with a decision the owner (건님) has already made ⑷ an operation denied by
   permissions is indispensable (do not work around it). **This new rule does not lift a hold set by a
-  safeguard** — the repair and resume caps, same failure repeating, mirror mismatch, and
+  safeguard** — the repair and resume caps, same failure repeating, CI failing for missing secrets,
+  a `BLOCKED:` from a conflict/ladder resume or a `reland` issue, mirror mismatch, and
   closeout/verify-runner holds (merge gates) resume, as before, only when the plan, issue body or
-  ladder has the answer, and a PR with no linked issue is never resumed (below). If a resumed issue **stops again on the same question**, do not
-  resume it again — leave it to a human (no endless round-trips). If it is `BLOCKED: no change`
+  ladder has the answer, and a PR with no linked issue is never resumed (below). If a resumed issue
+  **stops again on the same question**, do not resume it again — leave it to a human (no endless round-trips). If it is `BLOCKED: no change`
   (`변경 없음`), has no PR, and every acceptance criterion is met with evidence, close it instead of
-  resuming — leave the evidence as
-  `재심: 닫음 — <evidence> <!-- policy-review: resumed --><!-- bodat:worker -->` and run
-  `gh issue close <issue> --repo <repo>` (count it in resumed n; do not close while a criterion is open).
+  resuming — **only after** `gh issue close <issue> --repo <repo>` **succeeds**, leave the evidence as
+  `재심: 닫음 — <evidence> <!-- policy-review: resumed --><!-- bodat:worker -->` (if closing fails, no
+  marker and one warn line in ④ Report — the next sweep re-emits it; count it in resumed n; do not
+  close while a criterion is open).
   To resume, leave the answer as a comment (`재심: <answer> <!-- policy-review: resumed --><!-- bodat:worker -->`) and
   resume with `$SCRIPTS/transition.sh verify-redispatch <repo> <issue> <pr|->` (clears
   needs-human/hold:*, keeps agent-ready → a ③ candidate this tick; that transition also attaches

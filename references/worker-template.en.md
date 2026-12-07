@@ -45,8 +45,10 @@ Procedure:
    closed (another worker opened a PR, or it merged). Do nothing and report
    "already CLOSED — no-op". If OPEN, read the body (acceptance-criteria checkboxes)
    carefully. If the issue has a `사람 확인(policy):` comment
-   (`gh issue view <NUM> --repo <REPO> --json comments`), read the `재심:` answer or the repo owner's
-   answer that follows it and do what it says. A bare number is the number of an option in that question.
+   (`gh issue view <NUM> --repo <REPO> --json comments`), read the **most recent answer** after it
+   and do what it says. An answer is a comment by the repo owner's account that is either a `재심:` carrying the
+   `<!-- policy-review: resumed -->` marker or a human comment without the `<!-- bodat:worker -->` marker.
+   `재심: 사람 몫 유지` is a question, not an answer. A bare number picks an option of the question right before it.
    **When to stop (#691) — the default is to proceed.** Even if the body is ambiguous or the options
    diverge, when the choice keeps the issue's goal and can be undone, decide it yourself and proceed;
    write what you decided and why in the PR body's `## 결정·가정` section (step 10).
