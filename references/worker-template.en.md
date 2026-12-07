@@ -221,7 +221,8 @@ Procedure:
    - **Browser tests (`test/system`) stand in the same line (#694).** If you must run them, do it per file and
      never directly: `~/.claude/skills/issue-runner/scripts/ci-queue.sh exec --root <WT_PATH> -- bin/rails test <file>`
      (foreground, `timeout: 600000`). The exit code is the command's own. If the tool call is cut off, the turn and the
-     tests end with it, so start it again — no result is recorded, so `wait` cannot recover it.
+     tests end with it, so start it again once (no result is recorded, so `wait` cannot recover it). If it is
+     cut off again, note it in the PR body and leave it to verify-runner.
    - If the wait looks likely to be long (another worker's CI is ahead), **finish**
      CI-independent work first (drafting the PR body, preparing 9-b) **before** making
      the call — so that if the single call eats the rest of this turn's time, it is not

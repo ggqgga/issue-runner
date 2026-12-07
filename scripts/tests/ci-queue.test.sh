@@ -622,21 +622,23 @@ assert_eq "bin/ci 안의 exec(fail 판정이지 시간 초과 4 가 아니다)" 
 echo "[ci-queue exec] 19) 중단(TERM·KILL)·시간 초과 — 차례가 풀리고 따로 그룹을 만든 손자(크롬 모양)까지 끝난다 (#694)"
 # 자식 + 자기 프로세스 그룹으로 나간 손자. 초 값에 $$ 를 넣어 다른 박스 프로세스와 안 섞이게(LC_ALL=C — 한글 인자가 있으면 pgrep 이 오류로 빈 결과를 낸다)
 STUCK="set -m; sleep 40.$$ & set +m; sleep 41.$$"
-stuck() { LC_ALL=C pgrep -f "^sleep 4[01]\.$$\$" >/dev/null; }
-gone() { local i=0; while stuck && [ $i -lt 75 ]; do sleep 0.2; i=$((i + 1)); done; ! stuck; }
+STUCK_RE="^sleep 4[01]\.$$\$"
 for how in TERM KILL timeout; do
   limit=60; [ "$how" = timeout ] && limit=5
-  CI_RUN_TIMEOUT=$limit "$SUT" exec --root "$EX" -- bash -c "$STUCK" >/dev/null 2>&1 & pex=$!
+  # KILL 은 TERM 을 무시하는 자식으로 — 감시자가 유예(10초)를 다 쓰는 동안 차례가 새지 않는지 본다
+  ign=""; [ "$how" = KILL ] && ign='trap "" TERM; '
+  CI_RUN_TIMEOUT=$limit "$SUT" exec --root "$EX" -- bash -c "$ign$STUCK" >/dev/null 2>&1 & pex=$!
   wait_status "exec-$EXS" running
-  i=0; while [ "$(LC_ALL=C pgrep -f "^sleep 4[01]\.$$\$" | wc -l | tr -d ' ')" != 2 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  i=0; while [ "$(LC_ALL=C pgrep -f "$STUCK_RE" | wc -l | tr -d ' ')" != 2 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   [ $i -lt 100 ] && ok || bad "$how 준비 — 자식·손자 둘이 떠야 한다"
   want=4
   case "$how" in TERM) kill -TERM $pex; want=130 ;; KILL) kill -KILL $pex; want=137 ;; esac
   rc=0; wait $pex 2>/dev/null || rc=$?
   assert_eq "$how exit" "$rc" "$want"
-  gone && ok || { bad "$how 뒤 자식이 살아 있다"; LC_ALL=C pkill -KILL -f "^sleep 4[01]\.$$\$"; }
-  rc=0; CI_RUN_TIMEOUT=10 "$SUT" exec --root "$EX" -- true >/dev/null 2>&1 || rc=$?
-  assert_eq "$how 뒤 다음 차례 · 큐 비움" "$rc $(ls -A "$QDIR" | wc -l | tr -d ' ')" "0 0"
+  # 곧바로 건 다음 exec 가 차례를 얻었을 때 앞 자식은 이미 없어야 한다
+  rc=0; CI_RUN_TIMEOUT=30 "$SUT" exec --root "$EX" -- bash -c "! LC_ALL=C pgrep -f '$STUCK_RE'" >/dev/null 2>&1 || rc=$?
+  assert_eq "$how 뒤 다음 차례(앞 자식과 무겹침) · 큐 비움" "$rc $(ls -A "$QDIR" | wc -l | tr -d ' ')" "0 0"
+  LC_ALL=C pkill -KILL -f "$STUCK_RE"
 done
 
 echo "ci-queue: $pass passed, $fail failed"

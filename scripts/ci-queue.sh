@@ -116,7 +116,8 @@ reap() {
     # 실행권엔 나이 규칙을 두지 않는다 — pid 가 살아 있는 실행 중 잡의 실행권을 뺏으면 다음 잡이 겹쳐
     # 돈다(11c2 테스트가 잡은 결함). pid 재사용으로 굳은 .running 은 그 pid 가 끝나면 풀린다.
     if [ -f "$RUNNING/pid" ]; then
-      alive "$(cat "$RUNNING/pid" 2>/dev/null)" || rm -rf "$RUNNING"
+      # 부모가 SIGKILL 로 죽었어도 감시자가 남은 자식을 끝내는 동안(≤11초)은 풀지 않는다 — 다음 잡이 겹쳐 돈다(#694)
+      alive "$(cat "$RUNNING/pid" 2>/dev/null)" || alive "$(cat "$RUNNING/watchdog" 2>/dev/null)" || rm -rf "$RUNNING"
     elif [ -n "$(find "$RUNNING" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
       rm -rf "$RUNNING"
     fi
@@ -402,7 +403,8 @@ run_child() {
         alive "$$" && : > "$tmark"
         stop_child
       ) >/dev/null 2>&1 </dev/null &
-      WATCHDOG=$! ;;
+      WATCHDOG=$!
+      echo "$WATCHDOG" > "$RUNNING/watchdog" ;;
   esac
   set +m
   wait "$CHILD" || rc=$?
