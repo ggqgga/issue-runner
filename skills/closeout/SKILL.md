@@ -32,6 +32,9 @@ description: issue-runner 가 연 초록불 PR을 머지·문서반영·배포�
   `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS`. 다른 레포·발행 생략(문서·장치 레인)이면 보내지 않는다.
 - **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
+**살아 있다는 기록** — 틱을 시작하면 맨 먼저(조용한 틱·신호로 깬 틱에도) `~/.claude/skills/issue-runner/scripts/loop-beat.sh closeout` 을 부른다.
+후보 PR 을 시작할 때마다(② Pick 직후·① `resume` 재개 직전)도 다시 부른다 — 긴 틱이 정지로 보이지 않게 한다. BodaT 정지 감시가 이 시각을 읽는다(#690). 실패해도 틱은 그대로 계속한다.
+
 ## 상수
 
 - `MAX_CLOSEOUT = 1` — **동시성 1**(한 번에 1 PR 만 끝까지 직렬 마감). 틱당 상한이 아니다 —
@@ -65,7 +68,7 @@ description: issue-runner 가 연 초록불 PR을 머지·문서반영·배포�
 - `merged_cleanup` — 머지·라벨·worktree 정리가 끝났다(머지 확정 시 PR head `agent/issue-N` 을 파싱해
   `cleanup-worktree.sh ... --merged` 까지 그 스크립트가 한다). 단 아래 마커표에서 4·6단계 미완 마커가
   발견되면 그 단계부터 이어간다 (멱등 재개).
-- `resume` — PR 이 OPEN 이고 `harvesting` 유지 중. **마커표를 보기 전에** 아래 반송 상태표를 먼저 본다.
+- `resume` — PR 이 OPEN 이고 `harvesting` 유지 중. 먼저 `$SCRIPTS/loop-beat.sh closeout`. **마커표를 보기 전에** 아래 반송 상태표를 먼저 본다.
 - `lookup_failed` — PR **상태를 못 읽었다**(gh 실패·빈 응답, #433). CLOSED 가 아니다 — 라벨을 떼지 않고
   **무접촉**, 다음 틱이 재조회한다. ④ Report 에 `보류: PR #<pr>(<repo_short>) — 상태 조회 실패` 한 줄.
 - `human_hold` — PR 이 OPEN 인데 `needs-human` 이 붙어 있거나(사람이 조사 중) 그 라벨을 못 읽었다
@@ -290,7 +293,7 @@ skip 하지 않고 이 절로 보낸다(그 행 참조). 결정문 없이 라벨
 (`stale_inline`·CONFLICTING)를 합쳐 FIFO **첫 후보 1개만** 집는다. **집기 전에 후보마다 ①-c
 (`hold-resolve.sh`)를 통과시킨다** — `pick` 일 때만 아래로 진행하고, 다른 결과는 ①-c 의 조치로 끝낸 뒤 다음
 후보를 본다(#334). 한 번에 1개라 모듈 겹침 판단은
-불필요하다 (직렬 마감 — 이 PR 을 끝까지 마감한 뒤에야 ⑤ Drain 이 다음 후보를 집는다). 집으면 즉시
+불필요하다 (직렬 마감 — 이 PR 을 끝까지 마감한 뒤에야 ⑤ Drain 이 다음 후보를 집는다). 집으면 `$SCRIPTS/loop-beat.sh closeout` 을 부르고 즉시
 `$SCRIPTS/transition.sh closeout-pick <repo> - <pr>` 로 점유를 선언하라(이슈 번호는 ③-1 에서야
 파싱되므로 여기선 `-`). 전이가 `harvesting` 을 붙이고 워커·verify-runner 단계 라벨
 (`flow:ready`·`flow:codex`·`flow:ci`·`flow:verify`·`verifying`)을 함께 뗀다 — `harvesting` 이 있어야

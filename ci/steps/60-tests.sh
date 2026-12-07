@@ -14,7 +14,7 @@
 #   epic-sweep(#258) · dependency-sweep(#581) · progress-evidence·claim-at·pr-head-at·closeout-ci-pass·
 #   closeout-reconcile(#428) · smoke-tally(#448) · deploy-wait-issue(#446) ·
 #   make-worktree(#445) · ci-gate(#47·#60·#637) · cleanup-worktree(#62) · repo-flag(#109) ·
-#   setup-labels(#346)
+#   setup-labels(#346) · loop-beat(#690)
 #
 # 동승한 가드 블록 둘 — 원 bin/ci 의 실행 순서가 러너 사이에 끼워 둔 자리라 순서를
 # 지키려고 여기 그대로 뒀다(stdout 불변이 우선). 둘 다 분류 ⓓ 기계 계약이다:
@@ -175,3 +175,6 @@ bash scripts/tests/repo-flag.test.sh
 echo "[test] setup-labels.sh 라벨 세트 생성 — 설명 100자 상한·세트 전량 생성·전수 설명 (#346)"
 bash scripts/tests/setup-labels.test.sh
 
+
+echo "[test] loop-beat.sh 루프 생존 시각 — ISO8601 한 줄 기록·쓰기 실패에도 exit 0 (#690)"
+bash scripts/tests/loop-beat.test.sh

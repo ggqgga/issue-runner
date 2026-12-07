@@ -35,6 +35,9 @@ maintenance must come before new work).
   `verify-runner` `신호: <repo> PR #<M> 열림 · HH:MM:SS`. Not when the report says transition failed / `BLOCKED`.
 - On the **first tick**, check names with `ListAgents`.
 
+**Liveness record** — first thing in every tick (quiet and signal-woken ticks too), call `~/.claude/skills/issue-runner/scripts/loop-beat.sh issue-runner`.
+The BodaT stall watch reads this time (#690). If the call fails, the tick continues as is.
+
 ## Constants
 
 Only the knobs the LLM judges with. The measurement history behind the values is rationale §1·§2.

@@ -28,6 +28,9 @@ description: GitHub 계정 전체에서 agent-ready 이슈를 자동으로 집�
   보고가 `전이 실패`·`BLOCKED` 면 보내지 않는다.
 - **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
+**살아 있다는 기록** — 틱을 시작하면 맨 먼저(조용한 틱·신호로 깬 틱에도) `~/.claude/skills/issue-runner/scripts/loop-beat.sh issue-runner` 를 부른다.
+BodaT 정지 감시가 이 시각을 읽는다(#690). 실패해도 틱은 그대로 계속한다.
+
 ## 상수
 
 LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 §1·§2.

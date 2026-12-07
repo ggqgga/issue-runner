@@ -32,6 +32,9 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
   `verify-redispatch` 면 `issue-runner` 에 `신호: <repo> PR #<M> 재작업 · HH:MM:SS`. ⑤ Drain 을 기다리지 않고 PR 마다 보낸다.
 - **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
+**살아 있다는 기록** — 틱을 시작하면 맨 먼저(조용한 틱·신호로 깬 틱에도) `~/.claude/skills/issue-runner/scripts/loop-beat.sh verify-runner` 를 부른다.
+후보 PR 을 시작할 때마다(② Pick 직후)도 다시 부른다 — 긴 틱이 정지로 보이지 않게 한다. BodaT 정지 감시가 이 시각을 읽는다(#690). 실패해도 틱은 그대로 계속한다.
+
 ## 상수
 
 - `MAX_VERIFY = 1` — **동시성 1**(한 번에 1 PR 만 끝까지 직렬 검증). 틱당 상한이
@@ -115,7 +118,7 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
 
 ## ② Pick — 한 번에 1 PR (MAX_VERIFY=1)
 
-verify-eligible 출력의 **첫 후보 1개만** 집는다(고아 우선·그 뒤 FIFO·직렬). 집은 **직후**
+verify-eligible 출력의 **첫 후보 1개만** 집는다(고아 우선·그 뒤 FIFO·직렬). 집으면 `$SCRIPTS/loop-beat.sh verify-runner` 를 부르고, **곧바로**
 점유를 선언한다(closeout ② 의 `closeout-pick` 과 같은 꼴):
 `$SCRIPTS/transition.sh verify-pick <repo> <issue|-> <pr>` — PR 과 연결 이슈 양쪽에서
 `flow:verify` 를 떼고 `verifying` 을 붙인다(멱등 — 고아 재집은 이미 `verifying` 이라
