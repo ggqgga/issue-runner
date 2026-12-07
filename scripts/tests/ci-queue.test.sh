@@ -421,7 +421,6 @@ wait_status "$PIS" "queued 1"
 wait_status "$PPS" "queued 3"
 P0_MODE=pr "$SUT" run "$PP" "$PPS" >/dev/null 2>&1 & pp2=$!
 wait_status "$PPS" "queued 2"
-assert_eq "늦은 P0 가 일반을 앞지름" "$("$SUT" status "$PPS")" "queued 2"
 touch "$TMP/release"; wait $HOLD_PID $pn $pp1 $pp2
 assert_eq "자동 P0 실행 순서(같은 SHA 는 1회)" "$(ci_starts)" "ph2 pi pp pn2"
 
@@ -433,7 +432,6 @@ for mode in fail slow; do
   wait_status "$PNS" "queued 1"
   P0_MODE=$mode CI_P0_LOOKUP_TIMEOUT=1 "$SUT" run "$PX" "$PXS" >/dev/null 2>&1 & px=$!
   wait_status "$PXS" "queued 2"
-  assert_eq "조회 $mode → 일반 대기" "$("$SUT" status "$PXS")" "queued 2"
   touch "$TMP/release"; wait $HOLD_PID $pn; rc=0; wait $px || rc=$?
   assert_eq "조회 $mode → 실행" "$rc $(ci_starts)" "0 ph$mode pn$mode px$mode"
 done

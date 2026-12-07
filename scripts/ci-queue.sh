@@ -266,15 +266,15 @@ cmd_wait() {
 # branch_issue <브랜치> — 이름에 든 이슈 번호(없으면 빈 문자열): `…issue-N…` · `…/N` · `…/N-설명` · `…-N`.
 branch_issue() {
   printf '%s\n' "$1" | sed -nE \
-    -e 's#^(.*[/_-])?issue-([0-9]{1,7})([^0-9].*)?$#\2#p;t' \
-    -e 's#^(.*/)?([0-9]{1,7})([-_].*)?$#\2#p;t' \
-    -e 's#^.*[-_]([0-9]{1,7})$#\1#p'
+    -e 's#^(.*[/_-])?issue-([1-9][0-9]{0,6})([^0-9].*)?$#\2#p;t' \
+    -e 's#^(.*/)?([1-9][0-9]{0,6})([-_].*)?$#\2#p;t' \
+    -e 's#^.*[-_]([1-9][0-9]{0,6})$#\1#p'
 }
 # p0_query — 0=P0 · 1=아님 · 2=조회 실패. GraphQL 한 번(PR 라벨 · PR 이 닫는 이슈 · 브랜치 이름의 이슈).
 # 브랜치 이름의 번호는 추정이라 열린 이슈일 때만 친다. 없는 번호면 gh 가 비0 이어도 나머지 data 는 오므로 본문을 먼저 읽는다.
 p0_query() {
   local br num iss="" json rc=0 owner='{owner}' name='{repo}'
-  br=$(git -C "$ROOT" symbolic-ref --short -q HEAD) && [ -n "$br" ] || return 1
+  br=$(git -C "$ROOT" symbolic-ref --short -q HEAD) && [ -n "$br" ] || return 2   # detached HEAD — 판정 불가
   num=$(branch_issue "$br")
   [ -n "$num" ] && iss="issue(number:$num){state labels(first:50){nodes{name}}}"
   [ -n "$REPO" ] && { owner="${REPO%%/*}"; name="${REPO#*/}"; }
@@ -354,7 +354,7 @@ cmd_run() {
   if [ -z "$p0" ] && ! cmd_result "$SHA" >/dev/null; then p0_lookup && p0=1; fi
   reap
   rc=2
-  if [ -z "$p0" ] || ! only_normal_waiting "$SHA"; then
+  if [ -z "$p0" ] || cmd_result "$SHA" >/dev/null || ! only_normal_waiting "$SHA"; then
     rc=0; CI_QUEUE_WAIT_GRACE="$POLL" cmd_wait "$SHA" >/dev/null || rc=$?
   fi
   case "$rc" in
