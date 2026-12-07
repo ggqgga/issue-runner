@@ -486,7 +486,14 @@ worktree (`make-worktree.sh`) is not needed at this step — step 3 secures its 
 outside cwd, so the ci-gate hook has to query that repo via `--repo` or it hits fail-closed (#47). Gate
 conditions: `$SCRIPTS/closeout-ci-pass.sh <repo> <pr>` (exit 0) + the worker's `검증자 리뷰:` comment has 0
 BLOCKERs + re-confirm `gh pr view <pr> --repo <repo> --json mergeable` ≠ CONFLICTING + the **merge gate**
-`$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0 (BoDAT #8623).
+`$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0 (BoDAT #8623) + the **`[dev]` line gate** `$SCRIPTS/dev-lines-gate.sh <repo> <pr> <issue|->` exit 0 (#693).
+- **`[dev]` line gate — call it before the merge gate** (#693, Gun's decision of 2026-12-07: "check everything on the PR, worker checks included, then merge").
+  It checks that every `[dev]` line in the BodaT PR and linked-issue bodies carries a pass tag from this PR (always 0 outside BodaT). If an unmarked live line
+  would become `[dev]` in step 4, add `[dev]` to that line in the PR body **before** calling. closeout does not step lines.
+  - **exit 1 (failed line)** → same procedure as step 1's BLOCKER worker bounce — `bounce-comment.sh closeout-blocker` (reason `m2 dev 실측 실패: <first stdout line>`) + `closeout-redispatch`.
+  - **exit 3 (unjudged line)** → return it to the verify queue with `$SCRIPTS/transition.sh closeout-reverify <repo> <issue|-> <pr>` and **end this PR** —
+    verify-runner waits for the slot/worker and steps it. No human call. If the transition exits non-zero, report `BLOCKED: 전이 실패 closeout-reverify PR #<pr>(<repo_short>) — <one stderr line>` in ④ Report.
+  - **anything else (2 undecidable · 64 · 127 etc.)** → do not merge; return it as for exit 3 and add one warn line to ④ Report.
 - **Merge gate.** If the repo's origin default branch has `script/merge-gate`, that version judges the PR body; a repo without one is 0
   (a stale local checkout missing the gate file does not pass — the hook runs the fetched default branch in a temporary worktree).
   **Any non-zero exit blocks the merge** — exit 1 is a block the repo's gate decided (`머지 관문 막힘: <gate stdout lines>`), anything else (2 undecidable · 64 · 127 etc.) is
@@ -606,17 +613,17 @@ includes it (never push to main directly). If there is an epic, leave a progress
 deploy-cycle loop.** Fill `references/deploy-check-issue.md` (`<DEPLOY_CMD>` = the repo's deploy entry point,
 or "repo deploy procedure" if unknown; `<VERIFY_URL>` = the prod base URL (reference for operators and
 e2e-test), or leave it blank if unknown; `<LIVE_CHECKS>` = **every live line in the PR test plan
-and the issue body that has no verdict yet** — `[dev]` lines the BoDAT dev round steps before the deploy (including
-ones verify-runner could not step because of the time cap — a PR it could not step because dev was locked gets no greenlight and never reaches here, BoDAT #7489) · lines carrying a verify-runner verdict tag ·
+and the issue body that has no verdict yet** — and every tagged `[dev]` line
+(the step 2 gate confirmed they passed — carry them **tag and all** so promotion needs no dev round, #693) ·
 "post-deploy live verification" · hardware / real-device lines. It is the sole handoff destination for verification
 items step 1's verifier excluded from the merge gate — a line dropped here is never stepped again).
 If the PR body's `## 결정·가정` section has lines other than `없음`, append `결정·가정:` and those lines verbatim to the end of `## 변경 요약` (#685).
 
 **`<LIVE_CHECKS>` must be one of two shapes — no prose.**
-- If there is **nothing at all** to step through (no `[dev]` line for the pre-deploy dev round and nothing for after
+- If there is **nothing at all** to step through (no `[dev]` line and nothing for after
   the deploy), exactly the single word `없음`. Add no explanation after it. Only `[dev]` lines left is still not `없음` —
   carry them as a list.
-- Otherwise, a **`- [ ]` checkbox list**. One line = one action one actor (the pre-deploy dev round · the post-deploy
+- Otherwise, a **`- [ ]` checkbox list**. One line = one action one actor (verify-runner · the post-deploy
   round · `e2e-test`) steps through once. Background, rationale and caveats go in `## 변경 요약`; leave only what is to be stepped here.
 - **closeout does not climb the ladder — it only classifies** (Gun's decisions 13·15 of 2026-11-08; the per-actor cap
   table is `references/loop-conventions.md` §9). The actors that step lines before the deploy are verify-runner on the
@@ -625,7 +632,7 @@ If the PR body's `## 결정·가정` section has lines other than `없음`, appe
   `- [ ]` (#309). The basis for the test is the mark, not the sentence's meaning:
   - **`[dev]` — the default.** A line whose verdict stands on the production dump (m2 dev) — screens · filters · state
     transitions · write round trips · claim→outcome reproducible with dev workers (`zdev_`). `- [ ] [dev] <action>`
-    (BoDAT only, #596). The BoDAT dev round steps it before the deploy.
+    (BoDAT only, #596). verify-runner steps it on the PR before the merge (#693).
   - **`[기계]`** — a check no human eye can see that only means something on prod (e.g. rows the old code wrote between
     the migration and the new code booting). The post-deploy round steps it.
   - **`[칸 ③-prod]`** — a real-device line that must be stepped on the deployed code with the production TEST worker
@@ -656,6 +663,8 @@ If the PR body's `## 결정·가정` section has lines other than `없음`, appe
   was `[x]` in the PR — carry it as `- [ ] [dev] <action> … {판정 …}` with the tag and evidence **unchanged to the
   letter** (never as `[x]` — promotion reads the tag, and an `[x]` line is not carried by deploy-cycle ⑤ and vanishes).
   The tag grammar SSOT is BoDAT `script/dev-verdicts`.
+  Carry the two fragments at the end of the evidence, `안 봄:` (not checked) and `읽기 감사:` (read audit), **as they are, on the same checkbox line,
+  before the `{판정 …}` tag** (#693) — do not shorten them or move them to a new line (the BoDAT deploy-cycle report collects `안 봄:`).
 - **Not trying is not failing.** Classification is not a verdict, so it needs no attempt or failure citation — a line
   that only says "needs real hardware" is still marked by its nature and carried. Never attach a mark by default —
   `[칸 ③-prod]` goes only on lines a dev worker cannot reproduce (the moment it is attached, a line that would close
@@ -714,7 +723,7 @@ exit) issues — when the judgment fails, issue (fail-closed: a code commit with
     missing: `needs:hardware` (#570) · BoDAT stage label · epic inheritance/link)** — `--hardware` was given but the existence lookup failed (transient outage) or the label
     did not attach. Report `BLOCKED: 배포 대기 이슈 needs:hardware 누락 — #<번호>` in ④ Report and ask the
     human for one line: `gh issue edit <번호> --repo <repo> --add-label needs:hardware` (not the 3-rung recovery).
-    A missing BoDAT first stage label (`dev 검증 대기` when an open `[dev]` line exists, otherwise `승격 대기`), a failed parent
+    A missing BoDAT first stage label (`dev 검증 대기` when an open `[dev]` line lacks this PR's pass tag, otherwise `승격 대기`), a failed parent
     inheritance, or a missing epic sub-issue link is the same exit 3 (ggqgga/BodaT#8767) — report it as
     `BLOCKED: 배포 대기 이슈 부가 표시 누락(<what stderr names>) — #<번호>` and ask only for that one step.
     With `--parent-issue`, the parent's `Epic #N` becomes the body's first line.

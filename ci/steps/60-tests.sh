@@ -160,6 +160,9 @@ bash scripts/tests/deploy-wait-issue.test.sh
 echo "[test] merge-gate-hook.sh·repo-script.sh 레포 스크립트 훅 — origin 기본 브랜치 판본·없는 레포 0·판정 불가 2 (BoDAT #8623·#8659)"
 bash scripts/tests/merge-gate-hook.test.sh
 
+echo "[test] dev-lines-gate.sh BodaT [dev] 줄 머지 관문 — 통과 0·실패 1·미판정 3·판정 불가 2·다른 레포 0 (#693)"
+bash scripts/tests/dev-lines-gate.test.sh
+
 echo "[test] make-worktree.sh --sync 격자 — 원격 head 강제 동기화·더티 거부·untracked 무해·원격 부재 (#445)"
 bash scripts/tests/make-worktree.test.sh
 

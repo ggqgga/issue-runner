@@ -10,9 +10,9 @@
 | 칸 | 어느 박스에서 | 명령 | 판정 대상 | 실패 출력 인용법 |
 |---|---|---|---|---|
 | ①a dev — 빈 DB | 루프가 도는 박스(m2 `ggq-m2`)의 워크트리 또는 맥북 | `bin/rails test <파일>` · `bin/rails runner '<식>'`(픽스처·시드 수준 DB) | 서버 로직·분기·렌더 — 운영 데이터가 없어도 판정되는 것 | 명령 한 줄 + stdout/stderr **마지막 20줄** |
-| ①b dev — m2 덤프(쓰기 가능) | **BoDAT 만** — m2(`ssh ggq-m2`) dev-branch: 체크아웃 `~/Projects/BODA/BoDAT-branch`, 주소 `http://192.168.0.11:3001`(BoDAT #8493 — 브랜치는 3001, 3000 dev-main 은 main 고정) | dev-branch 잠금 → `script/dev-checkout <브랜치> --owner <주체>` → `bin/rails runner`·`curl` 로 쓰기 왕복(화면 줄은 브라우저 — 3단계) → `--release`(서버 내림·DB 버림, 아래 상세) | 운영 데이터 위의 화면·필터·상태 전이 · 쓰기 경로 왕복 · `[dev]` 표식 줄. 워커 경로 줄(claim→outcome)은 **머지 뒤 dev-main** 몫(zdev 워커는 3000 에만 붙는다) | 명령 한 줄 + 마지막 20줄 · 잠겨 있었으면 `--status` 출력 그대로 |
+| ①b dev — m2 덤프(쓰기 가능) | **BoDAT 만** — m2(`ssh ggq-m2`) dev-branch: 체크아웃 `~/Projects/BODA/BoDAT-branch`, 주소 `http://192.168.0.11:3001`(BoDAT #8493 — 브랜치는 3001, 3000 dev-main 은 main 고정) | dev-branch 잠금 → `script/dev-checkout <브랜치> --owner <주체>` → `bin/rails runner`·`curl` 로 쓰기 왕복(화면 줄은 브라우저 — 3단계) → `--release`(서버 내림·DB 버림, 아래 상세) | 운영 데이터 위의 화면·필터·상태 전이 · 쓰기 경로 왕복 · `[dev]` 표식 줄. 워커 경로 줄(claim→outcome)도 — zdev 워커를 `script/dev-route` 로 슬롯에 보낸다(#693) | 명령 한 줄 + 마지막 20줄 · 잠겨 있었으면 `--status` 출력 그대로 |
 | ② 워커 런타임(워커 PC 없이) | 루프 박스(m2) 또는 맥북 — 워커 PC 없이 | BoDAT 레포 `bin/dry-run <레시피|블록>`(claim 무관 · **`zdev_` 프로필만** — AdsPower 는 운영과 같은 계정이다) · AdsPower Local API 는 **미니 경유 릴레이 포트 50325** | 워커 런타임 스텝·블록 동작·AdsPower 호출 | 명령 한 줄 + `dry_run.log` 마지막 20줄(로그는 완주 시점에 일괄 flush) |
-| ③-dev dev 워커(실장비, **배포 전**) | **BoDAT 만** — m2(또는 맥북)에서 `ssh bodat-mini 'ssh zdev_pc_<…> "<cmd>"'` **미니 경유** | `aging_recipes` 행을 `test_claim` 으로 dev 워커(`zdev_` 그룹)·`zdev_` 프로필에서 실행 — **무장은 m2 dev-main DB 에, dev-main 잠금 안에서**(머지 뒤 BoDAT dev 회차·사람 — PR 브랜치 ①b 는 이 칸을 쓰지 않는다) · 막히면 `bin/dry-run` 우회 | 실 워커 행동·실제 화면(배포 전 판정) | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/m2 dev `[aging]` claim 원장 마지막 20줄 |
+| ③-dev dev 워커(실장비, **배포 전**) | **BoDAT 만** — m2(또는 맥북)에서 `ssh bodat-mini 'ssh zdev_pc_<…> "<cmd>"'` **미니 경유** | `aging_recipes` 행을 `test_claim` 으로 dev 워커(`zdev_` 그룹)·`zdev_` 프로필에서 실행 — PR 은 **①b 슬롯 DB 에 무장 + `script/dev-route`**(verify-runner, #693), 머지 뒤 main 은 dev-main DB 에 dev-main 잠금 안에서(BoDAT dev 회차·사람) · 막히면 `bin/dry-run` 우회 | 실 워커 행동·실제 화면(배포 전 판정) | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/m2 dev `[aging]` claim 원장 마지막 20줄 |
 | ③-prod 운영 TEST 워커(실장비, **배포 뒤 전용**) | m2(또는 맥북)에서 `ssh bodat-mini 'ssh test "<cmd>"'` **미니 경유** | prod DB 에 무장 · `test_claim`/`bin/dry-run` · 프로필 **#18** 기본 — **배포 전에는 쓰지 않는다**(BoDAT `Plans/dev-isolation.md` 결정 6) | 배포된 코드의 실 워커 행동·실제 화면 | 명령 한 줄(중첩 형태 그대로) + 워커 콘솔/서버 `[aging]` claim 원장 마지막 20줄 |
 | ④ 사람 | — | 없음 | 그 주체가 오를 수 있는 칸(①②③)이 **전부** 실패해 남은 것만 | 위 세 칸의 인용을 모두 붙인 뒤 `needs-human` + `hold:ladder` |
 
@@ -53,7 +53,7 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
    ⚠️ 이 명령은 **잠겨 있어도 exit 0** 이다 — `&&` 로 다음 명령을 잇지 말고 출력을 비교하라
    (2026-10-27 실측: `&&` 로 이어 남의 잠금 밑에서 dev DB 를 썼다). 잠겨 있으면 남의 잠금을 풀지
    않는다 — `--status` 출력을 인용하고 그 PR 은 **머지 대기**로 둔다(BoDAT #7489 — 그린라이트·머지 금지, PR 에
-   `wait:dev-lock` 라벨 + BoDAT-ops 의 `script/dev-queue` 로 줄 서기 — 떠나면 대기표가 스스로 사라진다(BoDAT #7565). verify-runner 2-b · BoDAT full-cycle 4절). **잠금 시각 + 이 주체의 상한(15분)이
+   `wait:dev-lock` 라벨 + BoDAT-ops 의 `script/dev-queue` 로 줄 서기 — 떠나면 대기표가 스스로 사라진다(BoDAT #7565). verify-runner 2-b · BoDAT full-cycle 4절). **잠금 시각 + 이 주체의 상한(15분 · verify-runner 가 워커 경로 줄을 밟으면 45분)이
    07:05~08:00 에 걸리면 잡지 않는다**(m2 deploy-cycle ② 가 07:25 에 덤프한다 — 07:00 에 잡아 15분을 쓰면 그
    회차를 막는다).
    **오래된 잠금** — dev-branch 잠금은 **60분**이 넘으면 BoDAT `script/dev-lock-watch`(15분 틱)가 서버를 내리고 풀며 보유자에게
@@ -84,9 +84,9 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
    agent-desktop MCP. 근거 줄에 누른 요소·요청 상태코드·DB 값을 적고, 통과시킨 화면은 1~2장(판정한 화면 · 저장했으면 다시 연 화면) 찍어
    그 체크아웃의 `script/evidence-shot <PR 번호> <png…> --line "<줄 요지>"`(BoDAT #8650)로 올린 뒤 stdout 마크다운(이미지 + 원본 링크)을 근거 끝에 붙인다 —
    evidence 브랜치에 커밋되고 PR 에 댓글이 달린다. 업로드 실패는 판정을 바꾸지 않는다(근거에 `스크린샷 업로드 실패` 만). 두 층 모두 도구가 서지 않았으면(설치·권한 오류) 그 줄은
-   `[ ]`·꼬리표 없이 두어 머지 뒤 BoDAT dev 회차가 같은 순서로 밟게 한다(워커 경로 줄과 같은 취급) — `{판정 건님}` 으로 넘기지 않는다.
-   **워커 경로 줄(claim → 브라우저 → result)은 밟지 않는다** — zdev 워커는 dev-main(3000)에만 붙는다. 그 줄은 `[ ]` 그대로 두고
-   머지 뒤 BoDAT dev 회차가 main 에서 판정한다(dev-server-split 결정 3 — `dev시험조건필요` 꼬리표도 달지 않는다). 쓰기는 왕복(쓰기 → DB·화면 반영 → 되돌리기 또는 다음 상태)까지. AdsPower 쓰기는
+   `[ ]`·꼬리표 없이 두고 머지하지 않는다 — 다음 검증 틱이 같은 순서로 다시 밟는다(#693) — `{판정 건님}` 으로 넘기지 않는다.
+   **워커 경로 줄(claim → 브라우저 → result)도 여기서 밟는다**(#693) — 슬롯 DB 에 무장하고 BoDAT `script/dev-route add` 로 zdev 워커를
+   그 슬롯에 한 회차 보낸다(명령·근거·워커 프로그램을 고친 PR 의 `--code` 는 verify-runner SKILL 2-b). 쓰기는 왕복(쓰기 → DB·화면 반영 → 되돌리기 또는 다음 상태)까지. AdsPower 쓰기는
    `zdev_` 그룹 안에서만 나간다(dev 서버 가드가 밖을 거부한다). **Instagram·Threads 공개 쓰기는
    ①b 에서도 하지 않는다**(③ 의 공개 쓰기 규칙 그대로). `.env`·토큰·덤프 데이터를 코멘트·로그에
    옮기지 않는다.
@@ -287,7 +287,7 @@ fi
 ### ③ 실장비 워커 — ③-dev(배포 전) · ③-prod(배포 뒤)
 
 - **칸 ③ 은 둘이다.** 배포 **전**에는 ③-dev — BoDAT dev 워커 7대(`zdev_pc_*`, `zdev_` 그룹 — m2 dev-main(3000)을 폴링한다.
-  PR 브랜치(3001)에는 붙지 않으므로 ③-dev 는 머지 뒤 main 위에서 쓴다 — BoDAT #8493 결정 3).
+  PR 브랜치 슬롯(300N)에는 `script/dev-route` 로 한 회차씩 보낸다 — BoDAT #8531 · #693).
   배포 **뒤**에는 ③-prod — 운영 TEST 워커(호스트명 `DESKTOP-O3BOREC`, 프로필 #18). **운영 TEST 워커는 배포 전에 쓰지
   않는다**(BoDAT `Plans/dev-isolation.md` 결정 6) — PR 브랜치·머지 전 코드를 운영 워커에 태우지 않는다.
 - **루프 세션은 m2(`ggq-m2`)에서 돈다**(2026-11-07 미니에서 옮겨 옴). m2 에는 `test` 호스트 별칭도 `~/bin/wexec` 도
@@ -300,8 +300,8 @@ fi
 - 레시피 테스트런: `aging_recipes` 행을 `test_claim` 으로 지정 워커/프로필에서 돌린다.
   ③-dev 는 `zdev_` 프로필, ③-prod 는 프로필 **#18** 이 기본이다 — **#20 은 맥 드라이런 에이전트 몫이라 워커에서 열면
   AdsPower 계정이 잠긴다.**
-- **③-dev 의 무장은 m2 dev-main DB 에 한다 — dev-main 잠금(BoDAT `script/dev-main lock`) 안에서**(그래서 구현 워커·verify-runner ①b 는
-  이 칸을 쓰지 않는다). ③-prod 는 prod DB 에
+- **③-dev 의 무장은 워커가 회차를 도는 서버의 DB 에 한다** — PR 은 ①b 잠금으로 잡은 슬롯 DB(verify-runner), main 은 dev-main 잠금(BoDAT
+  `script/dev-main lock`) 안의 dev-main DB. 구현 워커는 이 칸을 쓰지 않는다. ③-prod 는 prod DB 에
   무장한다.
 - `test_claim` 의 게이트는 **대상 집합만** 센다(옛 전역 인플라이트 라이브락 #2640 은 고쳐졌다 —
   프로필 지정이면 그 프로필이 진행 중일 때만 안 열린다). 그래도 안 걸리면 그것으로 칸 ③ 이 실패한

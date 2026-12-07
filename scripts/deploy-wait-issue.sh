@@ -55,7 +55,7 @@
 # ⑷ 발행 직후 라벨 readback + 보강(`deploy-wait` 이 실제로 붙었는지 다시 읽는다 —
 #    `--hardware` 로 needs:hardware 를 붙였다면 그것도 같이. 못 붙었으면 exit 3).
 # ⑸ 부모 PR 에 `배포 대기: #<번호>` 마커 코멘트.
-# ⑹ BoDAT 만 첫 단계 라벨(`dev 검증 대기` — 열린 `[dev]` 줄이 있을 때 · 그 밖 `승격 대기`)을 발행 뒤 붙인다(BoDAT
+# ⑹ BoDAT 만 첫 단계 라벨(`dev 검증 대기` — 이 PR 의 통과 꼬리표가 없는 열린 `[dev]` 줄이 있을 때 · 그 밖 `승격 대기`)을 발행 뒤 붙인다(BoDAT
 #    `Plans/m2-automation-redesign.md` 결정 5 — 단계를 옮기는 쪽은 BoDAT `script/stage-label`). `--parent-issue` 의
 #    에픽(`spinoff-inherit.sh` 의 epic=)이 있으면 본문 첫 줄 `Epic #N` + 그 에픽의 sub-issue 로 잇는다(결정 8).
 #
@@ -262,11 +262,12 @@ if [ "$hardware" = 1 ]; then
 fi
 
 # 첫 단계 라벨 — BoDAT 만(그 레포의 `lib/stage_labels.rb` 가 SSOT, 결정 5). 열린 `[dev]` 줄이 있으면 `dev 검증 대기`,
-# 없으면 `승격 대기`. create 에 섞지 않고 발행 뒤 따로 붙인다 — 없는 라벨 하나가 create 를 실패시켜 3단 사다리로
+# 없거나 전부 머지 전에 이 PR 에서 통과 꼬리표를 받았으면(#693) `승격 대기`. create 에 섞지 않고 발행 뒤 따로 붙인다 — 없는 라벨 하나가 create 를 실패시켜 3단 사다리로
 # `deploy-wait` 까지 잃게 하지 않는다(needs:hardware 와 같은 이유). 다른 레포는 단계 라벨이 없다.
 stage=
 if [ "$(printf '%s' "${repo##*/}" | tr '[:upper:]' '[:lower:]')" = bodat ]; then
-  if grep -qE '^[[:space:]]*- \[ \] (\[[^]]*\] *)*\[dev\]' "$items"; then stage='dev 검증 대기'; else stage='승격 대기'; fi
+  if grep -E '^[[:space:]]*- \[ \] (\[[^]]*\] *)*\[dev\]' "$items" \
+     | grep -qvE "\{판정 통과 · PR#$pr [0-9a-f]{7,40} · [0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\}[[:space:]]*\$"; then stage='dev 검증 대기'; else stage='승격 대기'; fi
 fi
 extra_missing=0 # 단계 라벨·에픽 sub-issue 연결 실패 → exit 3
 

@@ -430,7 +430,14 @@ issue-runner ② Maintain·verify-runner 가 이 PR 을 건드리지 않고(veri
 PR 을 머지하므로 ci-gate 훅이 `--repo` 로 그 레포를 조회해야 fail-closed 를 안 맞는다(#47). 게이트 통과
 조건: `$SCRIPTS/closeout-ci-pass.sh <repo> <pr>` (exit 0) + 워커가 남긴 `검증자 리뷰:` 코멘트가
 BLOCKER 0 + `gh pr view <pr> --repo <repo> --json mergeable` ≠ CONFLICTING 재확인 + **머지 관문**
-`$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0(BoDAT #8623).
+`$SCRIPTS/merge-gate-hook.sh <repo> <pr>` exit 0(BoDAT #8623) + **`[dev]` 줄 관문** `$SCRIPTS/dev-lines-gate.sh <repo> <pr> <issue|->` exit 0(#693).
+- **`[dev]` 줄 관문 — 머지 관문보다 먼저 부른다**(#693, 2026-12-07 건님 결정 "워커 확인까지 PR 에서 모두 점검한 뒤 머지"). BodaT 의 PR·연결 이슈
+  본문 `[dev]` 줄이 전부 이 PR 의 통과 꼬리표를 달았는지 본다(BodaT 밖 레포는 늘 0). 4단계에서 `[dev]` 로 옮길 표식 없는 실측 줄이 있으면 부르기
+  **전에** PR 본문의 그 줄에 `[dev]` 를 붙인다. closeout 은 줄을 밟지 않는다.
+  - **exit 1(실패 줄)** → 1단계 BLOCKER 의 워커 반송과 같은 절차 — `bounce-comment.sh closeout-blocker`(사유 `m2 dev 실측 실패: <stdout 첫 줄>`) + `closeout-redispatch`.
+  - **exit 3(미판정 줄)** → `$SCRIPTS/transition.sh closeout-reverify <repo> <issue|-> <pr>` 로 검증대기에 되돌리고 **이 PR 을 끝낸다** —
+    verify-runner 가 슬롯·워커를 기다려 밟는다. 사람을 부르지 않는다. 전이가 비0이면 ④ Report 에 `BLOCKED: 전이 실패 closeout-reverify PR #<pr>(<repo_short>) — <stderr 한 줄>`.
+  - **그 밖(2 판정 불가 · 64 · 127 등)** → 머지하지 않고 exit 3 과 같이 되돌린 뒤 ④ Report 에 warn 한 줄.
 - **머지 관문.** 그 레포 origin 기본 브랜치에 `script/merge-gate` 가 있으면 그 판본이 PR 본문을 판정하고, 없는 레포는 0 이다
   (낡은 로컬 체크아웃에 관문 파일이 없다고 통과하지 않는다 — 훅이 fetch 한 기본 브랜치를 임시 워크트리로 꺼내 돌린다).
   **0 이 아니면 전부** 머지하지 않는다 — exit 1 은 레포 관문이 정한 막힘(`머지 관문 막힘: <관문 stdout 줄들>`), 그 밖(2 판정 불가 · 64 · 127 등)은
@@ -531,23 +538,23 @@ worktree(`agent/issue-<N>`)를 직접 정리한다. `--merged` 는 squash 머지
 **4단계 — 배포 레인 인계 (dry-run).** **closeout 은 실 배포를 하지 않고(issue-runner 자기 레포만 예외 — 아래 「머지 즉시 배포」) 배포 대기 이슈를 deploy-cycle
 루프에 넘긴다.** `references/deploy-check-issue.md` 를 채워(`<DEPLOY_CMD>`=레포 배포 엔트리포인트, 모르면
 "레포 배포 절차"; `<VERIFY_URL>`=prod 베이스 URL(담당자·e2e-test 참고용), 모르면 빈 줄로
-둔다; `<LIVE_CHECKS>`=PR test plan·이슈 본문에서 **아직 판정이 서지 않은 실측 줄 전부** — 배포 전 BoDAT dev 회차가
-밟을 `[dev]` 줄(verify-runner 가 시간 상한으로 못 밟은 줄 포함 — 잠김으로 못 밟은 PR 은 그린라이트가 안 나 여기 오지 않는다, BoDAT #7489)·verify-runner 판정 꼬리표가 붙은 줄·"배포 후 라이브 검증"·
+둔다; `<LIVE_CHECKS>`=PR test plan·이슈 본문에서 **아직 판정이 서지 않은 실측 줄 전부** — 그리고 판정 꼬리표가 붙은 `[dev]` 줄
+전부(2단계 관문이 통과를 확인했다 — **꼬리표째** 옮겨야 승격이 dev 회차 없이 지난다, #693)·"배포 후 라이브 검증"·
 하드웨어/실장비 줄. 1단계 검증자가 머지 게이트에서 제외한 범위 밖 검증 항목의 유일한 이관 목적지다 — 여기서 빠진 줄은
 아무도 다시 밟지 않는다).
 PR 본문 `## 결정·가정` 절에 `없음` 이 아닌 줄이 있으면 `## 변경 요약` 끝에 `결정·가정:` 을 붙여 그 줄들을 그대로 옮긴다(#685).
 
 **`<LIVE_CHECKS>` 는 두 형태 중 하나여야 한다 — 산문 금지.**
-- 밟을 게 **하나도 없으면**(배포 전 dev 회차 몫 `[dev]` 줄도, 배포 뒤 몫도 없을 때) 정확히 `없음` 한 단어. 뒤에 설명을 붙이지 마라.
+- 밟을 게 **하나도 없으면**(`[dev]` 줄도, 배포 뒤 몫도 없을 때) 정확히 `없음` 한 단어. 뒤에 설명을 붙이지 마라.
   `[dev]` 줄만 남았어도 `없음` 이 아니다 — 목록으로 옮긴다.
-- 있으면 **`- [ ]` 체크박스 목록**. 한 줄 = 한 주체(배포 전 dev 회차 · 배포 뒤 회차 · `e2e-test`)가 한 번 밟는 동작. 배경·근거·주의는
+- 있으면 **`- [ ]` 체크박스 목록**. 한 줄 = 한 주체(verify-runner · 배포 뒤 회차 · `e2e-test`)가 한 번 밟는 동작. 배경·근거·주의는
   `## 변경 요약` 에 쓰고 여기엔 밟을 것만 남긴다.
 - **closeout 은 사다리를 오르지 않는다 — 분류만 한다**(2026-11-08 건님 결정 13·15, 주체별 상한 표는
   `references/loop-conventions.md` §9). 배포 전에 밟는 주체는 PR 브랜치의 verify-runner 와 머지된 `main` 의 BoDAT dev
   회차 둘이고, 배포 뒤는 e2e-test 다. closeout 은 옮길 줄마다 **접두 표식 하나**로 성격을 적는다 — 표식은 `없음`·`- [ ]` 와
   **같은 등급의 형태 강제**다(#309). 판별의 근거는 문장 뜻이 아니라 표식이다:
   - **`[dev]` — 기본.** 운영 덤프(m2 dev) 위에서 판정이 서는 줄 — 화면·필터·상태 전이·쓰기 왕복·dev 워커(`zdev_`)로
-    재현되는 claim→outcome. `- [ ] [dev] <동작>`(BoDAT 만, #596). BoDAT dev 회차가 배포 전에 밟는다.
+    재현되는 claim→outcome. `- [ ] [dev] <동작>`(BoDAT 만, #596). verify-runner 가 머지 전 PR 에서 밟는다(#693).
   - **`[기계]`** — 사람 눈으로 못 보고 prod 에서만 의미가 있는 확인(예: 이관과 새 코드 기동 사이 옛 코드가 쓴 줄 수).
     배포 뒤 회차가 밟는다.
   - **`[칸 ③-prod]`** — 배포된 코드를 운영 TEST 워커(프로필 #18)로 밟아야 하는 실장비 줄(dev 워커로 재현할 수 없는 것만).
@@ -574,6 +581,8 @@ PR 본문 `## 결정·가정` 절에 `없음` 이 아닌 줄이 있으면 `## �
   `{판정 통과|실패|dev시험조건필요 · <없는 것> · PR#<M> <SHA> · <시각>}`(옛 이름 `dev미비` · 옛 꼴 `dev미비 #N` 도 읽힌다)(verify-runner 2-b)가 있으면 — PR 에서 `[x]` 였어도 — 그 줄을
   `- [ ] [dev] <동작> … {판정 …}` 로 꼬리표·근거를 **한 글자도 바꾸지 않고** 옮긴다(`[x]` 로 옮기지 않는다 — 승격이
   꼬리표로 읽고, `[x]` 면 deploy-cycle ⑤ 가 옮기지 않아 줄이 사라진다). 꼬리표 문법 SSOT 는 BoDAT `script/dev-verdicts`.
+  근거 끝의 `안 봄:`·`읽기 감사:` 두 조각도 **같은 체크 줄 안, `{판정 …}` 꼬리표 앞에 그대로** 옮긴다(#693) — 줄이거나 다음 줄로
+  내리지 않는다(BoDAT deploy-cycle 보고가 `안 봄:` 을 모은다).
 - **시도하지 않은 것은 실패가 아니다.** 분류는 판정이 아니므로 시도·실패 인용을 요구하지 않는다 — "실장비 필요"
   서술만 있는 줄도 성격대로 표식을 달아 옮긴다. 표식을 대신 붙이지 마라 — `[칸 ③-prod]` 는 dev 워커로 재현할 수
   없는 줄에만 붙인다(붙이는 순간 배포 전에 닫힐 줄이 배포 뒤로 밀린다).
@@ -629,7 +638,7 @@ PR 본문 `## 결정·가정` 절에 `없음` 이 아닌 줄이 있으면 `## �
     를 줬는데 존재 판정이 실패했거나(일시 장애) 부착이 안 된 것이다. ④ Report 에
     `BLOCKED: 배포 대기 이슈 needs:hardware 누락 — #<번호>` 로 올리고 사람에게
     `gh issue edit <번호> --repo <repo> --add-label needs:hardware` 한 줄을 요구한다(3단 복구 아님).
-    BoDAT 첫 단계 라벨(열린 `[dev]` 줄이 있으면 `dev 검증 대기`, 없으면 `승격 대기`)·부모 상속·에픽 sub-issue 연결이 빠져도
+    BoDAT 첫 단계 라벨(이 PR 의 통과 꼬리표가 없는 열린 `[dev]` 줄이 있으면 `dev 검증 대기`, 없으면 `승격 대기`)·부모 상속·에픽 sub-issue 연결이 빠져도
     같은 exit 3 이다(ggqgga/BodaT#8767) — 보고 줄은 `BLOCKED: 배포 대기 이슈 부가 표시 누락(<stderr 가 짚은 것>) — #<번호>` 로 쓰고
     그 한 단계(`gh issue edit … --add-label "<단계>"` · 본문 첫 줄 `Epic #N` · 에픽 sub-issue 연결)만 요구한다. `--parent-issue` 를 주면 부모의 `Epic #N` 이 본문 첫 줄로 이어진다.
 
