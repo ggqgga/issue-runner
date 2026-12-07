@@ -5,8 +5,7 @@
 #   ⑴ 모두 통과면 0 — `[dev]` 아닌 줄(`(dev 불가: …)` 로 넘긴 줄)·HTML 주석 속 예시는 세지 않는다
 #   ⑵ 미판정(꼬리표 없음·`[x]` 만·다른 PR 출처·형식 오류)이면 3, 실패가 하나라도 있으면 1
 #   ⑶ 연결 이슈에만 있는 줄도 본다
-#   ⑷ 워커 프로그램 PR 의 표시 줄은 BodaT 에 `dev-route --code` 가 없을 때만 통과한다
-#   ⑸ 조회 실패는 2 · BodaT 밖 레포는 조회 없이 0
+#   ⑷ 조회 실패는 2 · BodaT 밖 레포는 조회 없이 0
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,8 +27,6 @@ case "$*" in
   *"${GH_FAIL:-@none@}"*) echo "HTTP 502" >&2; exit 1 ;;
   "pr view 42 "*)    jq -n --rawfile b "$T/pr.md" '{body:$b}' ;;
   "issue view 41 "*) jq -n --rawfile b "$T/issue.md" '{body:$b}' ;;
-  *"/pulls/42/files"*)          cat "$T/files" ;;
-  *"/contents/script/dev-route"*) cat "$T/dev-route" ;;
   *) echo "unexpected gh call: $*" >&2; exit 9 ;;
 esac
 STUB
@@ -37,8 +34,6 @@ chmod +x "$tmp/stub/gh"
 
 OKTAG='{판정 통과 · PR#42 0123abcd · 12-07 10:00}'
 : > "$tmp/issue.md"
-printf 'app/models/pc.rb\n' > "$tmp/files"
-printf 'usage: dev-route add --profile --to\n' > "$tmp/dev-route"
 
 gate() {  # gate <기대 rc> <이름> [repo] [issue] — PR 본문은 stdin
   cat > "$tmp/pr.md"
@@ -81,17 +76,8 @@ gate 0 "BodaT 밖 레포" acme/other <<< '- [ ] [dev] 줄'
 [ -s "$tmp/calls" ] && bad "BodaT 밖 레포에서 gh 를 불렀다" || ok
 : > "$tmp/issue.md"
 
-# 워커 프로그램 PR — 표시 줄은 `--code` 가 BodaT 기본 브랜치에 생기기 전까지만 머지 뒤 점검
-WORKER='- [ ] [dev] 워커 회차 (머지 뒤 점검: 워커 프로그램 변경)'
-gate 3 "워커 프로그램을 안 고친 PR 은 표시만으로 못 지난다" <<< "$WORKER"
-printf 'app/services/worker/self_pace.rb\n' > "$tmp/files"
-gate 0 "워커 프로그램 PR + --code 없음" <<< "$WORKER"
-gate 3 "워커 프로그램 PR 이라도 표시 없는 줄은 막힌다" <<< '- [ ] [dev] 화면 저장'
-printf 'usage: dev-route add --profile --to [--code]\n' > "$tmp/dev-route"
-gate 3 "--code 가 들어오면 예외가 끝난다" <<< "$WORKER"
-
-for f in "pr view" "issue view" "contents/script/dev-route" "/files"; do
-  GH_FAIL="$f" gate 2 "조회 실패($f)" <<< "$WORKER"
+for f in "pr view" "issue view"; do
+  GH_FAIL="$f" gate 2 "조회 실패($f)" <<< "- [x] [dev] 줄 $OKTAG"
 done
 T="$tmp" PATH="$tmp/stub:$PATH" bash "$SUT" ggqgga/BodaT x >/dev/null 2>&1
 [ $? = 64 ] && ok || bad "PR 번호가 숫자가 아니면 64"

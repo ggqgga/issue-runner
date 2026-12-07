@@ -188,7 +188,7 @@ $SCRIPTS/loop-status.sh --post <루프> --delta "<이 틱 한 줄 요약>"
 | 주체 | 올라가는 칸 | 상한에서 넘길 곳 |
 |---|---|---|
 | 구현 워커(issue-runner 가 디스패치) | **①a 까지** | 나머지 실측 줄은 시도 없이 PR test plan 에 `[ ] [dev] <동작>` 으로 열어 둔다 — 실패가 아니므로 `BLOCKED:` 근거가 아니다. verify-runner 가 밟는다 |
-| verify-runner ③ Verify | ①a → ①b(BoDAT, PR 브랜치) → ②(`zdev_` 프로필) → ③-dev | 시도한 칸·명령·실패 출력을 인용하고 `verify-held --reason ladder`. ①b 가 **잠겨서**(dev 워커가 사용 중이어도 같다 — 줄 서기 없이 flake_retry) 못 밟은 `[dev]` 줄은 hold 사유가 아니지만 **그린라이트도 내지 않는다** — `wait:dev-lock` 라벨 + BoDAT-ops `script/dev-queue --timeout 1200` 로 줄 서기, 상한이면 flake_retry 로 다음 틱(BoDAT #7489·#7565). dev 에 **없어서** 못 밟은 줄은 결정 19·22 로 거른 뒤 배포 뒤 표식 + `(dev 불가: <없는 것>)` 으로 넘긴다(이슈·질문 없음 — BoDAT 결정 30, #8692) — 이것도 보류 사유가 아니다 |
+| verify-runner ③ Verify | ①a → ①b(BoDAT, PR 브랜치) → ②(`zdev_` 프로필) → ③-dev | 시도한 칸·명령·실패 출력을 인용하고 `verify-held --reason ladder`. ①b 가 **잠겨서** 못 밟은 `[dev]` 줄은 hold 사유가 아니지만 **그린라이트도 내지 않는다** — `wait:dev-lock` 라벨 + BoDAT-ops `script/dev-queue --timeout 1200` 로 줄 서기, 상한이면 flake_retry 로 다음 틱(BoDAT #7489·#7565). dev 워커가 사용 중이면 줄 서기 없이 flake_retry 다(#693). dev 에 **없어서** 못 밟은 줄은 결정 19·22 로 거른 뒤 배포 뒤 표식 + `(dev 불가: <없는 것>)` 으로 넘긴다(이슈·질문 없음 — BoDAT 결정 30, #8692) — 이것도 보류 사유가 아니다 |
 | BoDAT 풀사이클(사람 세션, PR 브랜치) | ①a → ①b → ②(`zdev_`) → ③-dev — **verify-runner 와 같은 상한** | 같다(dev 시험조건 필요는 꼬리표만 · 잠김은 `wait:dev-lock` 라벨 + `dev-queue --not-ready` 로 PR 때 줄 서고 CI 초록에 `--ready`, 차례가 오면 최종 HEAD 로 밟는다 — BoDAT #7565) |
 | closeout 4단계(`<LIVE_CHECKS>` 이관 전) | **밟지 않는다 — 분류만** | 운영 덤프에서 판정 가능한 줄은 `[dev]` · 사람 눈으로 못 보는 prod 확인은 `[기계]` · 배포 뒤 실장비는 `[칸 ③-prod]` · 운영 화면 확인은 `[기계]` + `(dev 불가: 운영 화면)`(담당자 표식 `[상원]`/`[지혜]` 는 배포 대기에 쓰지 않는다 — #643 · 배포 뒤 기계가 화면을 읽어 닫는다) · 사람 조작은 `[건님]`. **BoDAT 은 표식 없는 줄을 두지 않는다** — 모르면 `[dev]`(결정 18), 표식 없는 줄은 `deploy-wait-issue.sh` 가 exit 65 로 거부한다. 배포 뒤 표식 `[기계]`·`[칸 …]`·`[건님]` 은 `(dev 불가: <이유>)` 필수 — 이유 위반은 이유를 더하거나 `[dev]` 로 바꿔 재호출(항목 삭제 금지). BoDAT 화면이 바뀐 PR 인데 운영 화면 줄이 없으면 하나 더한다(아래 「운영 화면 줄」) |
 | BoDAT dev 회차(m2 15분, `main`) | ①b(`main`) → ②(`zdev_`) → ③-dev | 배포 대기 이슈의 그 줄 끝에 판정 꼬리표(`{판정 …}`, dev 시험조건 필요도 꼬리표로) — 승격(B안)이 이 꼬리표를 읽는다 |
@@ -199,8 +199,7 @@ $SCRIPTS/loop-status.sh --post <루프> --delta "<이 틱 한 줄 요약>"
 읽는 법:
 
 - **배포 전에 밟는 주체는 둘이다 — PR 브랜치는 verify-runner(루프)·풀사이클(사람 세션), 머지된 `main` 은 BoDAT dev
-  회차.** BodaT 의 `[dev]` 줄은 워커 경로까지 PR 에서 통과해야 머지한다(#693, `dev-lines-gate.sh`) — dev 회차에는
-  `(머지 뒤 점검: …)` 줄만 남는다. closeout 은 어느 단계에서도 칸을 밟지 않는다 — 4단계는 줄의 성격을 표식으로 분류해 옮길 뿐이다(2026-11-08
+  회차.** BodaT 의 `[dev]` 줄은 워커 경로까지 PR 에서 통과해야 머지한다(#693, `dev-lines-gate.sh`). closeout 은 어느 단계에서도 칸을 밟지 않는다 — 4단계는 줄의 성격을 표식으로 분류해 옮길 뿐이다(2026-11-08
   건님 결정 13·15). 구현 워커는 동시에 여러 개가 돌아 m2 잠금·dev 워커를 두고 다투므로 ①a 에서 멈춘다.
 - **칸 ③ 은 배포 시점으로 갈린다.** ③-dev(dev 워커 `zdev_pc_*`)는 배포 *전* 주체가, ③-prod(운영 TEST 워커 #18)는 배포
   *뒤* e2e-test 만 밟는다. 운영 TEST 워커를 배포 전에 쓰지 않는다(BoDAT dev-isolation 결정 6). 칸 ② `bin/dry-run` 도

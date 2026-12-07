@@ -53,7 +53,7 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
    ⚠️ 이 명령은 **잠겨 있어도 exit 0** 이다 — `&&` 로 다음 명령을 잇지 말고 출력을 비교하라
    (2026-10-27 실측: `&&` 로 이어 남의 잠금 밑에서 dev DB 를 썼다). 잠겨 있으면 남의 잠금을 풀지
    않는다 — `--status` 출력을 인용하고 그 PR 은 **머지 대기**로 둔다(BoDAT #7489 — 그린라이트·머지 금지, PR 에
-   `wait:dev-lock` 라벨 + BoDAT-ops 의 `script/dev-queue` 로 줄 서기 — 떠나면 대기표가 스스로 사라진다(BoDAT #7565). verify-runner 2-b · BoDAT full-cycle 4절). **잠금 시각 + 이 주체의 상한(15분)이
+   `wait:dev-lock` 라벨 + BoDAT-ops 의 `script/dev-queue` 로 줄 서기 — 떠나면 대기표가 스스로 사라진다(BoDAT #7565). verify-runner 2-b · BoDAT full-cycle 4절). **잠금 시각 + 이 주체의 상한(15분 · verify-runner 가 워커 경로 줄을 밟으면 45분)이
    07:05~08:00 에 걸리면 잡지 않는다**(m2 deploy-cycle ② 가 07:25 에 덤프한다 — 07:00 에 잡아 15분을 쓰면 그
    회차를 막는다).
    **오래된 잠금** — dev-branch 잠금은 **60분**이 넘으면 BoDAT `script/dev-lock-watch`(15분 틱)가 서버를 내리고 풀며 보유자에게

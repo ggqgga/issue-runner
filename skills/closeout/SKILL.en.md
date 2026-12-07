@@ -613,17 +613,17 @@ includes it (never push to main directly). If there is an epic, leave a progress
 deploy-cycle loop.** Fill `references/deploy-check-issue.md` (`<DEPLOY_CMD>` = the repo's deploy entry point,
 or "repo deploy procedure" if unknown; `<VERIFY_URL>` = the prod base URL (reference for operators and
 e2e-test), or leave it blank if unknown; `<LIVE_CHECKS>` = **every live line in the PR test plan
-and the issue body that has no verdict yet** — `[dev]` lines the BoDAT dev round steps before the deploy (only
-worker-program lines marked `(머지 뒤 점검: …)` — the step 2 gate confirmed pass tags on every other `[dev]` line, #693) · lines carrying a verify-runner verdict tag ·
+and the issue body that has no verdict yet** — and every tagged `[dev]` line
+(the step 2 gate confirmed they passed — carry them **tag and all** so promotion needs no dev round, #693) ·
 "post-deploy live verification" · hardware / real-device lines. It is the sole handoff destination for verification
 items step 1's verifier excluded from the merge gate — a line dropped here is never stepped again).
 If the PR body's `## 결정·가정` section has lines other than `없음`, append `결정·가정:` and those lines verbatim to the end of `## 변경 요약` (#685).
 
 **`<LIVE_CHECKS>` must be one of two shapes — no prose.**
-- If there is **nothing at all** to step through (no `[dev]` line for the pre-deploy dev round and nothing for after
+- If there is **nothing at all** to step through (no `[dev]` line and nothing for after
   the deploy), exactly the single word `없음`. Add no explanation after it. Only `[dev]` lines left is still not `없음` —
   carry them as a list.
-- Otherwise, a **`- [ ]` checkbox list**. One line = one action one actor (the pre-deploy dev round · the post-deploy
+- Otherwise, a **`- [ ]` checkbox list**. One line = one action one actor (verify-runner · the post-deploy
   round · `e2e-test`) steps through once. Background, rationale and caveats go in `## 변경 요약`; leave only what is to be stepped here.
 - **closeout does not climb the ladder — it only classifies** (Gun's decisions 13·15 of 2026-11-08; the per-actor cap
   table is `references/loop-conventions.md` §9). The actors that step lines before the deploy are verify-runner on the
