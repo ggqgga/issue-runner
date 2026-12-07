@@ -3,7 +3,7 @@
 # 박스 전역 티켓 락(FIFO)의 계약을 결정적으로 검증한다(Plans/ci-queue.md, #127):
 #   단독 pass/fail · 두 잡 직렬(무겹침·순서) · HEAD 이동 폐기 · ROOT 부재 · 죽은 티켓 회수 ·
 #   result dedup · 같은 SHA 중복 발급 없음 · status 출력 · 훅의 cwd + `cd X &&` ROOT 파싱 ·
-#   미커밋 변경 폐기·git status 실패(#640).
+#   미커밋 변경 폐기·git status 실패(#640) · P0 앞세우기(#692).
 # bats 미도입 레포 — finish-classify.test.sh 와 같은 순수 bash assert 관행.
 set -uo pipefail
 
@@ -364,6 +364,78 @@ assert_nofile "pass 로그 prune(보관 안 함)" "$PC/$OSHA.log"
 assert_nofile "pass .result prune" "$PC/$OSHA.result"
 assert_nofile "pass 로그는 보관소에 없음" "$PA/$OSHA.log"
 assert_nofile "31일 지난 보관 로그 정리" "$PA/$ASHA.log"
+
+echo "[ci-queue] 11j) P0 는 대기 줄 맨 앞 — 실행 중인 잡은 끊지 않고, P0 끼리는 먼저 온 순서, status 번호 = 실행 순서 (#692)"
+# gh 스텁 — graphql(P0 조회)만 P0_MODE 로 가른다: issue7 = PR 없음·이슈 #7 이 P0 / pr = PR 라벨 P0(번호 조회는 NOT_FOUND 로 gh 비0) / fail / slow
+cat > "$TMP/stub/gh" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "${GH_LOG:?}"
+case "$*" in *graphql*) ;; *) exit 0 ;; esac
+case "${P0_MODE:-}" in
+  issue7) case "$*" in *"issue(number:7)"*) echo '{"data":{"repository":{"pullRequests":{"nodes":[]},"issue":{"state":"OPEN","labels":{"nodes":[{"name":"P0"}]}}}}}' ;; esac ;;
+  pr) echo '{"data":{"repository":{"pullRequests":{"nodes":[{"labels":{"nodes":[{"name":"P0"}]},"closingIssuesReferences":{"nodes":[]}}]},"issue":null}},"errors":[{"type":"NOT_FOUND"}]}'; exit 1 ;;
+  fail) exit 1 ;;
+  slow) exec sleep 60.92 ;;
+esac
+exit 0
+STUB
+# p0_hold <이름> — 실행권을 쥔 잡 하나를 세운다(전역 HOLD_PID·HOLD_SHA). CI 는 $TMP/release 가 생길 때까지 돈다
+p0_hold() {
+  local r; r=$(make_repo "$1")
+  printf '#!/bin/sh\necho "start %s" >> "$CI_LOG"\ni=0; while [ ! -f "%s" ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done\necho "end %s" >> "$CI_LOG"\n' "$1" "$TMP/release" "$1" > "$r/bin/ci"
+  git -C "$r" -c user.name=t -c user.email=t@t commit -q -am hold
+  rm -f "$TMP/release"; : > "$CI_LOG"
+  HOLD_SHA=$(head_of "$r")
+  "$SUT" run "$r" "$HOLD_SHA" >/dev/null 2>&1 & HOLD_PID=$!
+  wait_status "$HOLD_SHA" running
+}
+ci_starts() { awk '$1=="start"{print $2}' "$CI_LOG" | tr '\n' ' ' | sed 's/ $//'; }
+PN=$(make_repo pn); PNS=$(head_of "$PN"); PA1=$(make_repo pa1); PA1S=$(head_of "$PA1"); PB1=$(make_repo pb1); PB1S=$(head_of "$PB1")
+p0_hold ph1
+# 옛 형식 티켓(살아 있는 pid) — 일반 줄에서 제 번호로 세어지고 회수되지 않는다
+sleep 300 & longlived=$!
+oldt="$QDIR/$(printf '%010d.%010d.%s' "$(date +%s)" "$longlived" "$(fake_sha a)")"; printf 'slug=old\n' > "$oldt"
+wait_status "$(fake_sha a)" "queued 1"
+"$SUT" run "$PN" "$PNS" >/dev/null 2>&1 & pn=$!
+wait_status "$PNS" "queued 2"
+"$SUT" run "$PA1" "$PA1S" --p0 >/dev/null 2>&1 & pa=$!
+wait_status "$PA1S" "queued 1"
+sleep 1.1   # 티켓 시각은 초 단위 — 같은 초의 pid 순에 기대지 않게
+"$SUT" run "$PB1" "$PB1S" --p0 >/dev/null 2>&1 & pb=$!
+wait_status "$PB1S" "queued 2"
+assert_eq "P0 대기 번호" "$("$SUT" status | awk '{print ($1=="queued" ? $2" "$3 : $1" "$2)}' | sort | tr '\n' ' ')" \
+  "$(printf '%s\n' "running $HOLD_SHA" "1 $PA1S" "2 $PB1S" "3 $(fake_sha a)" "4 $PNS" | sort | tr '\n' ' ')"
+kill $longlived 2>/dev/null; wait $longlived 2>/dev/null; longlived=""
+touch "$TMP/release"; wait $HOLD_PID $pn $pa $pb
+assert_eq "P0 실행 순서(실행 중 잡은 완주)" "$(ci_starts)|$(sed -n 2p "$CI_LOG")" "ph1 pa1 pb1 pn|end ph1"
+
+echo "[ci-queue] 11k) P0 자동 판정 — 브랜치 이슈 번호(PR 없음)·PR 라벨, 늦은 P0 는 먼저 선 같은 SHA 의 일반 티켓을 앞지른다 (#692)"
+PN=$(make_repo pn2); PNS=$(head_of "$PN"); PI=$(make_repo pi); PIS=$(head_of "$PI"); git -C "$PI" checkout -q -b agent/issue-7
+PP=$(make_repo pp); PPS=$(head_of "$PP"); git -C "$PP" checkout -q -b fix/x-99
+p0_hold ph2
+"$SUT" run "$PN" "$PNS" >/dev/null 2>&1 & pn=$!
+wait_status "$PNS" "queued 1"
+P0_MODE=issue7 bash -c 'printf "{\"cwd\":\"%s\",\"tool_input\":{\"command\":\"git push\"}}" "$1" | bash "$2"' _ "$PI" "$HOOK" >/dev/null 2>&1   # 첫 push 훅
+wait_status "$PIS" "queued 1"
+"$SUT" run "$PP" "$PPS" >/dev/null 2>&1 & pp1=$!
+wait_status "$PPS" "queued 3"
+P0_MODE=pr "$SUT" run "$PP" "$PPS" >/dev/null 2>&1 & pp2=$!
+wait_status "$PPS" "queued 2"
+touch "$TMP/release"; wait $HOLD_PID $pn $pp1 $pp2
+assert_eq "자동 P0 실행 순서(같은 SHA 는 1회)" "$(ci_starts)" "ph2 pi pp pn2"
+
+echo "[ci-queue] 11l) P0 조회 실패·지연 — 일반 티켓으로 들어가고 테스트를 막지 않는다 (#692)"
+for mode in fail slow; do
+  PN=$(make_repo "pn$mode"); PNS=$(head_of "$PN"); PX=$(make_repo "px$mode"); PXS=$(head_of "$PX"); git -C "$PX" checkout -q -b agent/issue-7
+  p0_hold "ph$mode"
+  "$SUT" run "$PN" "$PNS" >/dev/null 2>&1 & pn=$!
+  wait_status "$PNS" "queued 1"
+  P0_MODE=$mode CI_P0_LOOKUP_TIMEOUT=1 "$SUT" run "$PX" "$PXS" >/dev/null 2>&1 & px=$!
+  wait_status "$PXS" "queued 2"
+  touch "$TMP/release"; wait $HOLD_PID $pn; rc=0; wait $px || rc=$?
+  assert_eq "조회 $mode → 실행" "$rc $(ci_starts)" "0 ph$mode pn$mode px$mode"
+done
+[ -z "$(pgrep -f 'sleep 60.92' 2>/dev/null)" ] && ok || bad "느린 조회 프로세스가 살아 있다"
 
 echo "[ci-gate] 12) 게이트 — 다른 슬러그의 result 도 SHA 로 찾고, 결과 없음은 실행 중/대기열/없음으로 안내"
 GATE="$DIR/../hooks/ci-gate-before-pr-merge.sh"

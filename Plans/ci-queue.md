@@ -22,7 +22,7 @@
 ### 단일 진입점 `scripts/ci-queue.sh`
 
 ```
-ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>]
+ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>] [--p0]
 ci-queue.sh status [<SHA>]
 ```
 
@@ -31,6 +31,8 @@ ci-queue.sh status [<SHA>]
   "런너가 죽으면 큐가 멈춤"이 없다.
 - **실행권 = 가장 오래된 티켓 + `mkdir .queue/.running` 성공.** 10초 폴링. 지나가는 대기자가 죽은
   pid 의 티켓·`.running` 을 치운다(자기치유).
+- **P0 먼저(#692).** P0 티켓은 대기 중인 일반 티켓보다 앞이고 P0 끼리는 FIFO 다(실행 중인 잡은 끊지 않는다). 판정은
+  `run` 안에서 — `--p0` 또는 브랜치의 PR·연결 이슈의 `P0` 라벨(조회 상한 `CI_P0_LOOKUP_TIMEOUT`, 실패하면 일반).
 - **박스 전역.** 슬러그·레포 무관하게 한 번에 하나 — 워크트리 간 동시 실행이 사라진다.
 - **실행 직전 HEAD 검사.** `git -C ROOT rev-parse HEAD` ≠ 티켓 SHA 면 폐기(exit 2). 큐가 push↔실행
   간격을 늘리므로 "워킹트리 ≠ SHA" 오판(BoDAT #4481)을 여기서 닫는다. ROOT 가 사라졌으면 exit 3.

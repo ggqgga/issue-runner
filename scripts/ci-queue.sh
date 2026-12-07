@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# ci-queue.sh — 박스 전역 로컬 CI 큐 (티켓 락 FIFO, 데몬 없음). 설계: Plans/ci-queue.md (#127)
+# ci-queue.sh — 박스 전역 로컬 CI 큐 (티켓 락 — P0 먼저, 같은 칸은 FIFO. 데몬 없음). 설계: Plans/ci-queue.md (#127)
 #
-#   ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>]
+#   ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>] [--p0]
 #   ci-queue.sh status [<SHA>]
 #   ci-queue.sh result <SHA>
 #   ci-queue.sh wait <SHA> [--timeout <sec>]
@@ -13,6 +13,9 @@
 #
 # 큐 = $HOME/.claude/.local-ci/.queue/ (local-ci 캐시 예외 안 — CLAUDE.md 규칙)
 #   티켓  = <epoch10>.<pid10>.<sha>  파일(내용 slug=). 이름 정렬 = FIFO(같은 초는 pid 순 — 둘 다 0패딩이라 사전순=수순).
+#   P0 티켓(#692)은 첫 필드만 16진수 epoch(0x…) 다 — 글롭 이름순이 곧 "P0 먼저, P0 끼리 FIFO" 가 되고("0x" < "1…"),
+#   산술식이 0x 를 그대로 읽어 나이 규칙도 같다. 이름 해석·정렬이 안 바뀌므로 이미 기다리던 옛 코드 프로세스도 P0 에 양보한다.
+#   P0 = `--p0` 이거나, ROOT 브랜치의 열린 PR·그 PR 이 닫는 이슈·브랜치 이름의 열린 이슈에 `P0` 라벨(조회 실패·지연이면 일반).
 #   실행권 = .queue/.running/ 디렉터리(mkdir 원자 토큰) + 그 안의 pid·ticket·root(pwd -P 로 푼 ROOT —
 #   슬러그는 `/`·공백을 둘 다 `_` 로 접어 되돌릴 수 없어서 따로 둔다. hooks/guard-ci-root.sh 가 busy 로 읽는다).
 # 각 잡은 **자기 프로세스 안에서** 기다리다 실행한다 — 런너 데몬이 없으니 "런너가
@@ -49,7 +52,7 @@ RUNNING="$QDIR/.running"
 POLL="${CI_QUEUE_POLL:-10}"
 
 usage() {
-  printf 'usage: ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>]\n       ci-queue.sh status [<SHA>]\n       ci-queue.sh result <SHA>\n       ci-queue.sh wait <SHA> [--timeout <sec>]\n       ci-queue.sh forget <SHA>\n       ci-queue.sh busy <DIR>\n' >&2
+  printf 'usage: ci-queue.sh run <ROOT> <SHA> [--slug <slug>] [--repo <owner/repo>] [--p0]\n       ci-queue.sh status [<SHA>]\n       ci-queue.sh result <SHA>\n       ci-queue.sh wait <SHA> [--timeout <sec>]\n       ci-queue.sh forget <SHA>\n       ci-queue.sh busy <DIR>\n' >&2
   exit 64
 }
 # 로그 — stderr 와 함께 $CACHE/queue.log 에 append(훅이 nohup 으로 띄운 잡의 stderr 는 버려지므로,
@@ -117,7 +120,7 @@ reap() {
   fi
 }
 
-# 티켓 이름을 FIFO 순으로 — 글롭이 이미 이름순이고 이름은 ASCII(숫자·점·hex)라 sort 불필요
+# 티켓 이름을 실행 순으로(P0 먼저 — 머리 주석) — 글롭이 이미 이름순이고 이름은 ASCII(숫자·점·hex)라 sort 불필요
 tickets() {
   local t
   for t in "$QDIR"/*; do [ -f "$t" ] && printf '%s\n' "${t##*/}"; done
@@ -260,14 +263,73 @@ cmd_wait() {
   done
 }
 
+# branch_issue <브랜치> — 이름에 든 이슈 번호(없으면 빈 문자열): `…issue-N…` · `…/N` · `…/N-설명` · `…-N`.
+branch_issue() {
+  printf '%s\n' "$1" | sed -nE \
+    -e 's#^(.*[/_-])?issue-([1-9][0-9]{0,6})([^0-9].*)?$#\2#p;t' \
+    -e 's#^(.*/)?([1-9][0-9]{0,6})([-_].*)?$#\2#p;t' \
+    -e 's#^.*[-_]([1-9][0-9]{0,6})$#\1#p'
+}
+# p0_query — 0=P0 · 1=아님 · 2=조회 실패. GraphQL 한 번(PR 라벨 · PR 이 닫는 이슈 · 브랜치 이름의 이슈).
+# 브랜치 이름의 번호는 추정이라 열린 이슈일 때만 친다. 없는 번호면 gh 가 비0 이어도 나머지 data 는 오므로 본문을 먼저 읽는다.
+p0_query() {
+  local br num iss="" json rc=0 owner='{owner}' name='{repo}'
+  br=$(git -C "$ROOT" symbolic-ref --short -q HEAD) && [ -n "$br" ] || return 2   # detached HEAD — 판정 불가
+  num=$(branch_issue "$br")
+  [ -n "$num" ] && iss="issue(number:$num){state labels(first:50){nodes{name}}}"
+  [ -n "$REPO" ] && { owner="${REPO%%/*}"; name="${REPO#*/}"; }
+  cd "$ROOT" || return 2
+  # shellcheck disable=SC2016  # $owner 등은 GraphQL 변수
+  json=$(gh api graphql -F owner="$owner" -F name="$name" -f branch="$br" -f query='query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(headRefName:$branch,states:OPEN,first:5){nodes{labels(first:50){nodes{name}} closingIssuesReferences(first:20){nodes{labels(first:50){nodes{name}}}}}} '"$iss"'}}') || rc=$?
+  printf '%s' "$json" | jq -e '.data.repository | [.pullRequests, (.issue | select(.state? == "OPEN"))] | any(.. | objects; .name? == "P0")' >/dev/null && return 0
+  [ "$rc" = 0 ] && return 1
+  return 2
+}
+# p0_lookup — p0_query 를 CI_P0_LOOKUP_TIMEOUT 초 안에서만. 실패·지연은 일반 티켓(비0) — 조회가 CI 를 막지 않는다.
+p0_lookup() {
+  local limit="${CI_P0_LOOKUP_TIMEOUT:-}" pid deadline rc=0
+  case "$limit" in ''|0|*[!0-9]*) return 1 ;; esac
+  command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
+  set -m   # 자기 프로세스 그룹 — 시간 초과 때 gh 까지 한 번에 끝낸다
+  ( p0_query ) >/dev/null 2>&1 </dev/null &
+  pid=$!
+  set +m
+  deadline=$((SECONDS + limit))
+  while alive "$pid"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      kill -KILL -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+      log "${SHA:0:8} P0 조회 ${limit}s 초과 — 일반 티켓으로"
+      return 1
+    fi
+    sleep 0.2
+  done
+  wait "$pid" 2>/dev/null || rc=$?
+  [ "$rc" -gt 1 ] && log "${SHA:0:8} P0 조회 실패(exit $rc) — 일반 티켓으로"
+  return "$rc"
+}
+# only_normal_waiting <SHA> — 그 SHA 가 일반 티켓으로만 **대기** 중인가(실행 중·P0 티켓·부재면 거짓)
+only_normal_waiting() {
+  local t run_t found=1
+  run_t=$(running_ticket)
+  for t in $(tickets); do
+    [ "$(ticket_sha "$t")" = "$1" ] || continue
+    [ "$t" = "$run_t" ] && return 1
+    case "$t" in 0x*) return 1 ;; esac
+    found=0
+  done
+  return "$found"
+}
+
 cmd_run() {
   [ $# -ge 2 ] || usage
   ROOT="$1"; SHA="$2"; shift 2
   SLUG=""; REPO=""
+  local p0=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --slug) SLUG="${2:-}"; shift 2 ;;
       --repo) REPO="${2:-}"; shift 2 ;;
+      --p0)   p0=1; shift ;;
       *) usage ;;
     esac
   done
@@ -287,14 +349,22 @@ cmd_run() {
 
   # dedup — 이미 검사됐거나(어느 슬러그든) 같은 SHA 가 큐에 있으면 그 결과를 기다린다(bin/ci 1회).
   # wait 가 2(큐에도 결과도 없음)로 돌아올 때만 내 티켓으로 진행한다.
-  rc=0; CI_QUEUE_WAIT_GRACE="$POLL" cmd_wait "$SHA" >/dev/null || rc=$?
+  # 예외(#692): 내가 P0 인데 같은 SHA 가 일반 티켓으로만 줄 서 있으면 기다리지 않고 P0 티켓을 낸다(남의 티켓은 개명하지
+  # 않는다 — 주인이 "티켓 소실" 로 죽는다). 뒤의 일반 티켓은 차례가 오면 아래 결과 재확인에서 재실행 없이 끝난다.
+  if [ -z "$p0" ] && ! cmd_result "$SHA" >/dev/null; then p0_lookup && p0=1; fi
+  reap
+  rc=2
+  if [ -z "$p0" ] || cmd_result "$SHA" >/dev/null || ! only_normal_waiting "$SHA"; then
+    rc=0; CI_QUEUE_WAIT_GRACE="$POLL" cmd_wait "$SHA" >/dev/null || rc=$?
+  fi
   case "$rc" in
     0|1) log "$short 이미 검사됨"; return "$rc" ;;
     2) ;;
     *) log "$short 같은 SHA 의 다른 잡을 기다리다 실패(exit $rc)"; return "$rc" ;;
   esac
 
-  TICKET=$(printf '%010d.%010d.%s' "$(date +%s)" "$$" "$SHA")
+  if [ -n "$p0" ]; then TICKET=$(printf '0x%08x.%010d.%s' "$(date +%s)" "$$" "$SHA")
+  else TICKET=$(printf '%010d.%010d.%s' "$(date +%s)" "$$" "$SHA"); fi
   if ! printf 'slug=%s\n' "$SLUG" > "$QDIR/$TICKET" 2>/dev/null; then
     log "$short 티켓을 쓸 수 없음($QDIR — 권한/디스크?)"; return 3
   fi
@@ -313,9 +383,9 @@ cmd_run() {
   local pos
   pos=$(cmd_status "$SHA"); pos="${pos#queued }"
   post_status pending "로컬 CI 대기열 ${pos}번째"
-  log "$short 대기열 ${pos}번째"
+  log "$short 대기열 ${pos}번째${p0:+ (P0)}"
 
-  # 실행권 — 내 티켓이 가장 오래됐고 .running 을 내가 만들었을 때만
+  # 실행권 — 내 티켓이 맨 앞이고 .running 을 내가 만들었을 때만
   while :; do
     reap
     if [ ! -f "$QDIR/$TICKET" ]; then
