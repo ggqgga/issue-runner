@@ -282,6 +282,10 @@ expect closeout-blocked \
 expect closeout-redispatch \
   "agent-ready agent:claimed flow:ci flow:codex flow:agent-ready flow:claimed verify:반송" \
   "agent-ready flow:ci flow:codex flow:agent-ready flow:claimed verify:반송"
+# ↓ closeout-reverify(#693) — 마감이 쥔 PR 을 검증대기로 되돌린다(미판정 `[dev]` 줄). 사람 대기·hold 는 안 건드린다.
+expect closeout-reverify \
+  "agent-ready agent:claimed flow:ci flow:codex flow:verify needs-human hold:conflict hold:policy hold:ladder flow:agent-ready flow:claimed verify:반송" \
+  "agent-ready agent:claimed flow:ci flow:codex flow:verify needs-human hold:conflict hold:policy hold:ladder flow:agent-ready flow:claimed verify:반송"
 # ↓ verify-pick(#275) — closeout-pick 과 같은 꼴: 검증대기(flow:verify)를 떼고 점유(verifying)를
 #   붙인다. 그 외 라벨(사람 대기·harvesting·자격)은 손대지 않는다. PR 의 워커 칸 미러 둘은
 #   방어적으로 뗀다(#281).
@@ -499,7 +503,7 @@ reset; run ok verify-held 9 7 --reason
 ck "--reason 값 누락: exit 64" "$RC" 64
 
 # 사유를 받을 수 없는 전이에 주면 무시가 아니라 거부 — 호출부가 "붙었겠지" 하면 안 된다
-for t in handoff-verify verify-pass verify-redispatch closeout-pick closeout-redispatch verify-pick verify-unpick; do
+for t in handoff-verify verify-pass verify-redispatch closeout-pick closeout-redispatch closeout-reverify verify-pick verify-unpick; do
   reset; seed 7 flow:verify; seed 9 flow:verify
   run ok "$t" 9 7 --reason ladder
   ck "$t 에 --reason: exit 64" "$RC" 64

@@ -19,6 +19,7 @@
 #   closeout-pick         | harvesting  | flow:ready flow:codex flow:ci flow:verify verifying ⊘wk | harvesting | flow:ready flow:verify verifying
 #   closeout-blocked †    | hold:R      | harvesting verifying ⊘R            | hold:R      | harvesting flow:ready flow:verify verifying ⊘R
 #   closeout-redispatch   | flow:agent-ready | harvesting flow:ready flow:verify verifying ⊘hold | agent-ready | harvesting flow:ready flow:verify verifying agent:claimed ⊘hold
+#   closeout-reverify(#693)| flow:verify | harvesting flow:ready verifying           | flow:verify | harvesting flow:ready verifying
 #   runner-held(#151)     | hold:<r>    | (다른 hold)                        | hold:<r>    | agent:claimed (다른 hold)
 #   policy-kept(#244)     | needs-human | —                                  | needs-human | —
 #   closeout-dup ‡        | dup         | harvesting flow:ci flow:codex flow:verify flow:ready verifying ⊘wk | (라벨 편집 없음 — ④ release-labels.sh) |
@@ -71,7 +72,7 @@ set -uo pipefail
 usage() {
   echo "usage: transition.sh <전이> <owner/repo> <issue#|-> [pr#|-] [--reason R] [--note \"…\"]" >&2
   echo "  전이: handoff-verify verify-pick verify-unpick verify-pass verify-redispatch verify-held \\" >&2
-  echo "        closeout-pick closeout-blocked closeout-redispatch closeout-dup runner-held \\" >&2
+  echo "        closeout-pick closeout-blocked closeout-redispatch closeout-reverify closeout-dup runner-held \\" >&2
   echo "        policy-kept" >&2
   echo "  --reason <conflict|policy|ladder>: verify-held·closeout-blocked·runner-held 에 **필수**(다른 전이엔 금지)" >&2
   echo "        dup 은 closeout-dup 이 닫고, hardware 는 검증 사다리를 오른다 — 사유가 될 수 없다" >&2
@@ -170,6 +171,10 @@ case "$name" in
   closeout-redispatch)
     pr_add="flow:agent-ready"; pr_rm="harvesting flow:ready flow:verify verifying needs-human $HOLD_ALL"
     iss_add="agent-ready"; iss_rm="harvesting flow:ready flow:verify verifying agent:claimed needs-human $HOLD_ALL" ;;
+  closeout-reverify)
+    # 머지 직전 `[dev]` 줄이 미판정 — 워커가 고칠 것도 사람이 답할 것도 없어 검증대기로 되돌린다(#693).
+    pr_add="flow:verify"; pr_rm="harvesting flow:ready verifying"
+    iss_add="flow:verify"; iss_rm="harvesting flow:ready verifying" ;;
   runner-held)
     # 디스패처(issue-runner) 자체의 사람 대기 — 죽은 워커 BLOCKED · 보수 상한(#151).
     # PR 이 없을 수 있어 `-` 허용. 사다리 라벨(flow:*·harvesting)은 건드리지 않는다 — 디스패처가

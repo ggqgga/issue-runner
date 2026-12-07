@@ -233,6 +233,15 @@ printf '%s\n' "$CALLS" | grep -qF 'api -X POST repos/ggqgga/BodaT/issues/4962/su
 [ "$RC" = 0 ] && ok || bad "⑲ rc=$RC err=[$ERR]"
 run "$tmp/none.md"
 printf '%s\n' "$CALLS" | grep -qF -- '--add-label 승격 대기' && ok || bad "⑲ [dev] 줄이 없는데 승격 대기 없음"
+# #693 PR 에서 통과 꼬리표를 받은 [dev] 줄뿐이면 승격 대기(꼬리표는 본문에 그대로) · 다른 PR 꼬리표가 섞이면 dev 검증 대기
+TAGGED='- [ ] [dev] 워커 회차 {판정 통과 · PR#5300 0123abcd · 12-07 10:00}'
+printf '%s\n' "$TAGGED" > "$tmp/tagged.md"
+run "$tmp/tagged.md"
+{ printf '%s\n' "$CALLS" | grep -qF -- '--add-label 승격 대기' && printf '%s\n' "$BODY" | grep -qxF -- "$TAGGED"; } && ok \
+  || bad "⑲ 통과 꼬리표 줄뿐인데 승격 대기·꼬리표 이관이 아니다: [$CALLS]"
+printf -- '- [ ] [dev] 다른 줄 {판정 통과 · PR#530 0123abcd · 12-07 10:00}\n' >> "$tmp/tagged.md"
+run "$tmp/tagged.md"
+printf '%s\n' "$CALLS" | grep -qF -- '--add-label dev 검증 대기' && ok || bad "⑲ 다른 PR 의 통과인데 dev 검증 대기가 아니다"
 printf '{"body":"x","labels":[{"name":"P0"}]}\n' > "$tmp/parent-noepic.json"
 DW_PARENT_OVERRIDE="$tmp/parent-noepic.json" run "$tmp/items.md" --parent-issue 4979 --priority P1
 { [ "$RC" = 0 ] && [ "$(printf '%s\n' "$BODY" | head -1)" != "Epic #-" ] && ! printf '%s\n' "$CALLS" | grep -q 'sub_issues'; } && ok \
