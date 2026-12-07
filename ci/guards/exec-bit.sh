@@ -33,5 +33,6 @@ check scripts/progress-evidence.sh "#200 · #206 · #427"
 check scripts/claim-at.sh "#206 · #427"
 check scripts/timebox-check.sh "#200"
 check scripts/lessons-trim.sh "#208"
+check scripts/loop-beat.sh "#690"
 
 [ "$fail" = 0 ] || exit 1

@@ -39,6 +39,10 @@ occupation (issue-runner ② Maintain does not touch `harvesting` PRs).
   send `stage-loop` `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS`. Not for other repos or when issuing is skipped (docs/ops lane).
 - On the **first tick**, check names with `ListAgents`.
 
+**Liveness record** — first thing in every tick (quiet and signal-woken ticks too), call `~/.claude/skills/issue-runner/scripts/loop-beat.sh closeout`.
+Call it again whenever a candidate PR starts (right after ② Pick, right before resuming a ① `resume`) so a long tick does not
+look stalled. The BodaT stall watch reads this time (#690). If the call fails, the tick continues as is.
+
 ## Constants
 
 - `MAX_CLOSEOUT = 1` — **concurrency 1** (close out exactly 1 PR end to end at a time). It is not a per-tick
@@ -77,7 +81,7 @@ Run `$SCRIPTS/closeout-reconcile.sh` and handle each event:
 - `merged_cleanup` — the merge, labels and worktree cleanup are done (on a confirmed merge that script parses
   the PR head `agent/issue-N` and runs `cleanup-worktree.sh ... --merged` itself). But if the marker table
   below shows step 4 or 6 unfinished, resume from that step (idempotent resume).
-- `resume` — the PR is OPEN and still `harvesting`. **Before reading the marker table, read the bounce-state
+- `resume` — the PR is OPEN and still `harvesting`. First `$SCRIPTS/loop-beat.sh closeout`. **Before reading the marker table, read the bounce-state
   table below.**
 - `lookup_failed` — the PR's **state could not be read** (gh failure, empty response, #433). This is not
   CLOSED — do not strip labels, **touch nothing**, and let the next tick re-query. One line in ④ Report:
@@ -321,7 +325,7 @@ warn (#265), not this section's.
 Merge `$SCRIPTS/closeout-eligible.sh`'s output (normal ✅-marked candidates) with **the ①-b sweep's adoption
 candidates** (`stale_inline` · CONFLICTING) and take **only the first candidate, FIFO**. With one at a time
 there is no module-overlap judgment to make (serial closeout — ⑤ Drain picks the next candidate only after
-this PR is fully closed out). Once picked, immediately declare occupation with
+this PR is fully closed out). Once picked, call `$SCRIPTS/loop-beat.sh closeout` and immediately declare occupation with
 `$SCRIPTS/transition.sh closeout-pick <repo> - <pr>` (the issue number is only parsed in ③-1, so pass `-`
 here). The transition attaches `harvesting` and strips the worker/verify-runner stage labels
 (`flow:ready`·`flow:codex`·`flow:ci`·`flow:verify`·`verifying`) — `harvesting` is what keeps issue-runner
