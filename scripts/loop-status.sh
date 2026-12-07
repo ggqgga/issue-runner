@@ -711,15 +711,13 @@ def epic_of($body):
 # 빈 사유·없는 기호로 경고를 비켜 가지 않게(Codex 리뷰).
 def lane_reason_of($body):
   any(($body // "") | split("\n")[]; test("^[[:space:]]*레인 사유:[[:space:]]*[ⓐⓑⓒⓓ][[:space:]·]+[^[:space:]]"));
-# 라벨 목록 → P0 / P1 (eligible-issues.sh 의 우선순위 판정과 **같은 축**, #401 — 축은 둘뿐).
-# 재라벨 전 과도기에 남아 있는 `P2` 는 `P1` 로 접는다: 디스패치가 그 둘을 이미 한 칸으로
-# 보므로, 여기서만 3번째 등급으로 그리면 대시보드가 디스패치와 다른 얘기를 하고
-# (`P 분포` 에 없는 칸이 뜬다) 에픽 P 혼재 경보가 없는 혼재를 지어낸다.
-# `null`(P 라벨 없음)은 그대로 둔다 — "안 붙었다" 는 "P1 이다" 와 다른 사실이고,
+# 라벨 목록 → P0 / P1 / P2 (eligible-issues.sh 의 우선순위 판정과 **같은 축**, #686).
+# `null`(P 라벨 없음)은 그대로 둔다 — "안 붙었다" 는 "P2 다" 와 다른 사실이고,
 # `priority_counts` 가 null 을 세지 않는 것이 이 절의 기존 계약이다.
 def prio_of($l):
   if has($l; "P0") then "P0"
-  elif has($l; "P1") or has($l; "P2") then "P1"
+  elif has($l; "P1") then "P1"
+  elif has($l; "P2") then "P2"
   else null end;
 
 # 이슈 목록만 파일로 받는다(`--slurpfile` → 값 하나가 든 배열) — `body` 를 실으면서
@@ -817,7 +815,7 @@ def prio_of($l):
      | map(select(($bc[.] // 0) > 0) | "\(epic_bucket_ko(.)) \($bc[.])")
      | join(" · "));
   def epic_prio_segment($pc):
-    (["P0","P1"] | map(select(($pc[.] // 0) > 0) | "\(.) \($pc[.])") | join(" "));
+    (["P0","P1","P2"] | map(select(($pc[.] // 0) > 0) | "\(.) \($pc[.])") | join(" "));
   # 닫힌 leaf 조회가 **실패**했으면 비율을 찍지 않는다 (#292) — `0/3` 도 `leaf 없음(Epic
   # 줄 미부착)` 도 둘 다 "그렇다고 확인했다" 는 주장인데, 실패한 조회는 그 주장을 못 한다.
   # 버킷·P 분포는 그대로 찍는다(그건 **열린** 이슈 목록에서 오므로 이 실패와 무관하다).
@@ -1193,12 +1191,13 @@ def loop_lane: (.headRefName | test("^agent/issue-")) and (has(.ln; "full-cycle"
                          elif ($epicmarked | index($e.number)) != null
                          then "사람 몫(스윕 되돌림: 마커 있음 — 직접 닫거나 마커 코멘트를 지워라)"
                          else "닫아라(에픽 스윕 대상)" end))}))
-      # 에픽 내 P 혼재 (#260) — **열린** leaf 의 P 가 둘 이상 갈린다(닫힌 leaf 의 P 는 제외).
-      + ($epics | map(select((.priorities | length) > 1))
+      # 에픽 내 P 혼재 (#260) — **열린** leaf 의 P 가 갈린다(닫힌 leaf 의 P 는 제외). 에픽에서 상속하는
+      # P 는 `P0`·`P2` 둘이다 — `P1`(승격 막힘 수정)은 에픽이 아니라 그 이슈 하나의 사정이라 세지 않는다 (#686).
+      + ($epics | map(select((.priorities | has("P0") and has("P2"))))
         | map(. as $e
             | {kind: "epic_priority_mixed", repo_short: $rs, issue: $e.number,
                text: ("에픽 내 P 혼재 #\($e.number)(\($rs)) — "
-                      + (["P0","P1"]
+                      + (["P0","P2"]
                          | map(select(($e.priorities[.] // 0) > 0) | "\(.) \($e.priorities[.])")
                          | join(" · ")))}))
       # 레인 사유 없는 풀사이클 (#609) — 기본 레인은 루프고, `full-cycle` 은 본문 전용 줄 `레인 사유: <ⓐ~ⓓ> …` 이

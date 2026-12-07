@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-wait-issue.sh <owner/repo> <pr> --sha <merge sha> --summary-file <f> --items-file <f|없음>
 #                      [--title <요약>] [--lane closeout|full-cycle] [--hardware]
-#                      [--verify-url <url>] [--deploy-cmd <cmd>] [--priority <P0|P1>]
+#                      [--verify-url <url>] [--deploy-cmd <cmd>] [--priority <P0|P1|P2>]
 #                      [--parent-issue <N>] [--template <f>]
 #
 # 머지된 PR 하나당 **배포 대기 이슈 하나**를 발행한다 — closeout 4단계와 full-cycle §7 이
@@ -83,7 +83,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 
 usage() {
-  echo "usage: deploy-wait-issue.sh <owner/repo> <pr> --sha <sha> --summary-file <f> --items-file <f|없음> [--title <요약>] [--lane closeout|full-cycle] [--hardware] [--verify-url <url>] [--deploy-cmd <cmd>] [--priority <P0|P1>] [--parent-issue <N>] [--template <f>]" >&2
+  echo "usage: deploy-wait-issue.sh <owner/repo> <pr> --sha <sha> --summary-file <f> --items-file <f|없음> [--title <요약>] [--lane closeout|full-cycle] [--hardware] [--verify-url <url>] [--deploy-cmd <cmd>] [--priority <P0|P1|P2>] [--parent-issue <N>] [--template <f>]" >&2
 }
 
 repo=${1:-}; pr=${2:-}
@@ -237,7 +237,7 @@ if [ -n "$parent" ]; then
       fi ;;
   esac
 fi
-case "${priority:-}" in P0|P1) ;; *) priority= ;; esac
+case "${priority:-}" in P0|P1|P2) ;; *) priority= ;; esac
 case "${epic:-}" in ''|*[!0-9]*) epic= ;; esac
 
 labels=(--label deploy-wait)

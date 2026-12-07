@@ -817,11 +817,11 @@ echo '[]' > "$tmp/fx/ggqgga_Blockers.issues_closed.json"
 # ── 픽스처: ggqgga/Epics (epics) — 에픽 절 (#260) ───────────────────────────
 #   번호  구성                                        want
 #   ────  ──────────────────────────────────────────  ────────────────────────
-#   #100  leaf 열림 2(issue-runner·대기)+닫힘 1              `1/3 · 진행 1 · 대기 1`
+#   #100  leaf 열림 2(issue-runner·대기)+닫힘 1              `1/3 · 진행 1 · 대기 1 · P1 1 P2 1`, 혼재 warn 없음
 #   #200  leaf 전부 닫힘(2/2)                          `2/2`, warn `닫아라`
-#   #300  열린 leaf P1+P0+P2 · 닫힌 leaf 는 P0(무시)   `1/4 · 대기 3 · P0 1 P1 2`,
-#                                                       warn `P 혼재 — P0 1 · P1 2`
-#         (#401: 과도기의 `P2` 라벨은 `P1` 칸으로 접힌다 — 혼재는 P0 × P1 일 때만이다)
+#   #300  열린 leaf P1+P0+P2 · 닫힌 leaf 는 P0(무시)   `1/4 · 대기 3 · P0 1 P1 1 P2 1`,
+#                                                       warn `P 혼재 — P0 1 · P2 1`
+#         (#686: `P1`(승격 막힘 수정)은 에픽 상속 밖 — 혼재는 P0 × P2 일 때만이다. #100 이 음성 대조)
 #   #400  leaf 참조 없음                               `leaf 없음(Epic 줄 미부착)`, warn 없음
 #   #500  산문 속 `epic #100`(줄 시작 아님)             leaf 아님 — #100 총합에 안 낀다
 #   #600  파생 + `Epic #999`(에픽 목록에 없어도 병기)  파생 줄 `(Epic #999)`
@@ -837,11 +837,11 @@ sed "s/@NOW@/$NOW/g" > "$tmp/fx/ggqgga_Epics.issues.json" <<'FX'
  {"number":200,"title":"에픽 B — leaf 전부 종료","createdAt":"@NOW@","body":"","labels":[{"name":"epic"}]},
  {"number":300,"title":"에픽 C — P 혼재","createdAt":"@NOW@","body":"","labels":[{"name":"epic"}]},
  {"number":400,"title":"에픽 D — leaf 없음","createdAt":"@NOW@","body":"","labels":[{"name":"epic"}]},
- {"number":101,"title":"leaf issue-runner","createdAt":"@NOW@","body":"Epic #100","labels":[{"name":"agent-ready"},{"name":"agent:claimed"}]},
- {"number":102,"title":"leaf 대기","createdAt":"@NOW@","body":"Epic #100","labels":[{"name":"agent-ready"}]},
+ {"number":101,"title":"leaf issue-runner","createdAt":"@NOW@","body":"Epic #100","labels":[{"name":"agent-ready"},{"name":"agent:claimed"},{"name":"P1"}]},
+ {"number":102,"title":"leaf 대기","createdAt":"@NOW@","body":"Epic #100","labels":[{"name":"agent-ready"},{"name":"P2"}]},
  {"number":301,"title":"leaf P1","createdAt":"@NOW@","body":"Epic #300","labels":[{"name":"agent-ready"},{"name":"P1"}]},
  {"number":302,"title":"leaf P0","createdAt":"@NOW@","body":"Epic #300","labels":[{"name":"agent-ready"},{"name":"P0"}]},
- {"number":304,"title":"leaf P2(과도기 — P1 칸으로 접힌다)","createdAt":"@NOW@","body":"Epic #300","labels":[{"name":"agent-ready"},{"name":"P2"}]},
+ {"number":304,"title":"leaf P2","createdAt":"@NOW@","body":"Epic #300","labels":[{"name":"agent-ready"},{"name":"P2"}]},
  {"number":500,"title":"산문 속 언급 — leaf 아님","createdAt":"@NOW@","body":"본문 첫 줄\n이 문서는 epic #100 이야기를 지나가며 한다","labels":[]},
  {"number":600,"title":"파생 + 에픽 있음","createdAt":"@NOW@","body":"Epic #999","labels":[{"name":"agent-ready"},{"name":"spinoff"}]},
  {"number":601,"title":"파생 + 에픽 없음","createdAt":"@NOW@","body":"","labels":[{"name":"agent-ready"},{"name":"spinoff"}]},
@@ -1798,12 +1798,12 @@ has_line "epics issue-runner 1" "$tmp/out" "  issue-runner   1  #101"
 has_line "① 파생 2 — 에픽 병기(있으면 Epic #N, 없으면 에픽 없음)" "$tmp/out" \
   "  파생           2  #600(Epic #999) #601(에픽 없음)"
 has_line "에픽 4건" "$tmp/out" "  에픽           4"
-has_sub "① #100 — leaf 열림 2(issue-runner·대기)+닫힘 1 → 1/3, 버킷 분포(P 없음)" "$tmp/out" \
-  "    - #100 1/3 · 진행 1 · 대기 1"
+has_sub "① #100 — leaf 열림 2(issue-runner·대기)+닫힘 1 → 1/3, 버킷·P 분포" "$tmp/out" \
+  "    - #100 1/3 · 진행 1 · 대기 1 · P1 1 P2 1"
 has_sub "② #200 — leaf 전부 닫힘 → 2/2, 버킷·P 분포 없음" "$tmp/out" \
   "    - #200 2/2"
-has_sub "③ #300 — 열린 leaf P0+P1+과도기 P2(P1 로 접힘), 닫힌 leaf 는 무시" "$tmp/out" \
-  "    - #300 1/4 · 대기 3 · P0 1 P1 2"
+has_sub "③ #300 — 열린 leaf P0+P1+P2, 닫힌 leaf 는 무시" "$tmp/out" \
+  "    - #300 1/4 · 대기 3 · P0 1 P1 1 P2 1"
 has_sub "④ #400 — leaf 0 → leaf 없음(Epic 줄 미부착), 비율 없음" "$tmp/out" \
   "    - #400 leaf 없음(Epic 줄 미부착)"
 # ⑤ 산문 속 `epic #100`(줄 시작 아님)은 leaf 가 아니다 — #500 이 잡혔다면 #100 이 1/4 로 나온다
@@ -1815,7 +1815,8 @@ has_sub "⑥ warn 레인 사유 없는 풀사이클(산문 속 언급·기호 �
 has_sub "② warn 에픽 leaf 전부 종료" "$tmp/out" \
   "    - 에픽 leaf 전부 종료 #200(epics) — 닫아라(에픽 스윕 대상)"
 has_sub "③ warn 에픽 내 P 혼재(닫힌 leaf 의 P0 는 안 낀다)" "$tmp/out" \
-  "    - 에픽 내 P 혼재 #300(epics) — P0 1 · P1 2"
+  "    - 에픽 내 P 혼재 #300(epics) — P0 1 · P2 1"
+no_sub "① P1(승격 막힘 수정)+P2 는 혼재가 아니다(#686)" "$tmp/out" "P 혼재 #100"
 no_sub "④ leaf 없는 에픽은 warn 없음" "$tmp/out" "전부 종료 #400"
 no_sub "① 정상 진행 에픽은 warn 없음" "$tmp/out" "전부 종료 #100"
 ck "epics: leaf 판정에 개별 이슈 조회 0(닫힌 이슈 목록에서 이미 받은 본문으로만 판정)" \
@@ -1826,10 +1827,10 @@ ck "epics: 스윕 마커 조회는 전부 종료 후보 #200 의 1건뿐" "$(gre
 run --repo ggqgga/Epics --since 24h --json
 ck "⑦ --json: epics[] 형태 — #100(진행 중)" \
   "$(jq -c '.repos[0].epics[] | select(.number==100) | {n:.number,ti:.title,t:.total,c:.closed,b:.buckets,p:.priorities}' < "$tmp/out")" \
-  '{"n":100,"ti":"에픽 A","t":3,"c":1,"b":{"progress":1,"waiting":1},"p":{}}'
+  '{"n":100,"ti":"에픽 A","t":3,"c":1,"b":{"progress":1,"waiting":1},"p":{"P1":1,"P2":1}}'
 ck "⑦ --json: epics[] 형태 — #300(P 혼재)" \
   "$(jq -c '.repos[0].epics[] | select(.number==300) | {n:.number,t:.total,c:.closed,b:.buckets,p:.priorities}' < "$tmp/out")" \
-  '{"n":300,"t":4,"c":1,"b":{"waiting":3},"p":{"P1":2,"P0":1}}'
+  '{"n":300,"t":4,"c":1,"b":{"waiting":3},"p":{"P1":1,"P0":1,"P2":1}}'
 ck "⑦ --json: epics[] 형태 — #400(leaf 없음)" \
   "$(jq -c '.repos[0].epics[] | select(.number==400) | {n:.number,t:.total,c:.closed,b:.buckets,p:.priorities}' < "$tmp/out")" \
   '{"n":400,"t":0,"c":0,"b":{},"p":{}}'
