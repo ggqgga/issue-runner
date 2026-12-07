@@ -14,13 +14,13 @@
 # 축(84-b)은 ci/guards/single-definition.sh 로 갔다.
 #
 # 만료 조건: 스크립트가 `--add-label`/`--label` 로 쓰는 라벨 리터럴 추출이 전수가 되어
-# (지금은 P0·P1·flow:ci·flow:codex 가 변수로 조립된다) 「소비되는 이름은 전부 정의가 있다」 를
+# (지금은 P0·P2·flow:ci·flow:codex 가 변수로 조립된다) 「소비되는 이름은 전부 정의가 있다」 를
 # 소비자 파생 가드가 물 수 있을 때 — 그때 이 손 목록을 지운다. 이 목록이 라벨 이름의
 # **유일한** 손 목록이다(#571) — 새 라벨을 붙이는 스크립트를 넣으면 여기 한 자리만 늘린다.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-echo "[setup-labels] 라벨 정의 존재 — full-cycle 추가·기존 라벨 정의 생존(전이·미러 라벨 포함 22종)·RESUME_AFTER_MIN 상수 (#245 · #364 · #281)"
+echo "[setup-labels] 라벨 정의 존재 — full-cycle 추가·기존 라벨 정의 생존(전이·미러 라벨 포함 23종)·RESUME_AFTER_MIN 상수 (#245 · #364 · #281)"
 # 플랜 4단계(label-taxonomy-cleanup). 스크립트가 읽는 것은 라벨 **이름**뿐이라
 # 여기 남기는 것도 `gh label create <이름>` 정의의 존재다 — `--description` 문구 대조와
 # README 라벨 표 행 검사, resume-sweep.sh 머리 주석 문구 대조는 #398 로 걷었다
@@ -32,14 +32,13 @@ grep -qF 'gh label create "full-cycle"' scripts/setup-labels.sh \
 # ⑵ 이 축 정리는 **추가와 설명 변경만** 한다 — 기존 라벨 정의가 하나라도 사라지면 빨강
 #    (이름 변경·삭제는 다중 레포 마이그레이션이라 범위 밖이고, transition.sh 가 붙이는
 #    라벨이 레포에 없으면 편집 전체가 실패한다).
-#    예외 하나: `P2` 는 #401 이 축을 P0·P1 둘로 줄이며 **의도적으로** 목록에서 뺐다
-#    (레포별 라벨 삭제는 여전히 데이터 작업이라 이 스크립트 밖이다 — 더 만들지 않을 뿐).
+#    `P2` 는 #401 이 뺐다가 #686 이 기본 칸으로 되살렸다(파생 발행이 `--label P2` 를 붙인다).
 #    flow:agent-ready·flow:claimed(#281)는 PR 미러 앞 두 칸, verifying(#275)은 verify-runner
 #    점유 라벨 — 정의가 없으면 transition.sh 의 반송 add 와 claim-issue.sh 의 미러 edit 이
 #    레포에서 `not found` 로 실패한다(옛 단계 40 이 보던 다섯, #571 로 여기 합류).
 #    verify:반송(#577)은 반송된 이슈의 **이슈 축** 표식 — 정의가 없으면 transition.sh 의
 #    `verify-redispatch` add 와 claim-issue.sh·release-labels.sh 의 remove 가 `not found` 로 실패한다.
-for lbl in agent-ready agent:claimed needs-human P0 P1 harvesting epic verifying \
+for lbl in agent-ready agent:claimed needs-human P0 P1 P2 harvesting epic verifying \
            flow:agent-ready flow:claimed flow:ci flow:verify flow:codex flow:ready \
            spinoff deploy-wait loop-dashboard hold:conflict hold:policy hold:ladder dup \
            verify:반송; do

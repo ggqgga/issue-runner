@@ -65,25 +65,28 @@ context — the issue body is the only spec.
    really matters it is a dependency, so `Blocked by` is right; otherwise claim none.
 5. **Hierarchy**: if it is an epic (parent), split it into sub-issues and attach
    agent-ready **only to leaves**. Never attach it to the epic itself.
-6. **Priority**: attach exactly **one** P0/P1 label (without one it lands in the same
-   bin as P1). There are only **two** tiers (`P2` was retired 2026-09-13). Priority is
-   not scored per leaf — it is set **per topic (epic)** and inherited:
-   - **P0** = outage / blocking — the whole loop is waiting on it.
-   - **P1** = the default — everything that is not P0. A leaf of an epic inherits the
+6. **Priority**: attach exactly **one** P0/P1/P2 label (without one it lands in the same
+   bin as P2). Dispatch order is P0 → P1 → P2 (#686, decided 2026-12-06 — reverses the
+   2026-09-13 retirement of `P2`). P0 and P2 are not scored per leaf — they are set
+   **per topic (epic)** and inherited:
+   - **P0** = outage / hotfix — the whole loop is waiting on it.
+   - **P1** = promotion-blocking fix — verdict-failure fix issues and `reland` only.
+     Machines attach it (never put it on an issue a human finalizes or creates); it is
+     neither inherited from an epic nor passed on to spinoffs.
+   - **P2** = the default — everything else. A leaf of an epic inherits the
      epic's P verbatim (leaves are not scored individually), and standalone issues
      with no epic land here too.
 
-   Order inside one bin is **oldest-first (FIFO)**, so splitting the scale finer would
-   not change anything — never attach P0 because something "looks urgent" (P0 is
-   outage/blocking only). The **cap of two P1 epics** at a time is withdrawn as well —
+   Order inside one bin is **oldest-first (FIFO)** — never attach P0 or P1 because
+   something "looks urgent". The **cap of two P1 epics** at a time is withdrawn as well —
    the number of epics in flight is no longer limited through the P labels.
    **The epic itself never gets a P** (an epic carries only the `epic` label — same
    rule as hierarchy item 5). An epic's priority is expressed through its leaves, so
    open leaves of one epic carrying different P values means the inheritance broke
-   (`loop-status.sh` reports it as an `에픽 내 P 혼재` warn).
-   A **spinoff filed by closeout step 6 inherits its parent** — it takes the parent's
-   `Epic #N` line and P verbatim, and when the parent is standalone (no epic) it gets
-   no `Epic` line and P1.
+   (`loop-status.sh` reports it as an `에픽 내 P 혼재` warn; P1 is outside inheritance
+   and not counted). A **spinoff filed by closeout step 6 inherits its parent** — it takes
+   the parent's `Epic #N` line (none when the parent is standalone), and its P is P0 when
+   the parent is P0, otherwise P2.
 7. **Repo readiness**: does the repo have (a) the label set —
    if not, run `~/.claude/skills/issue-runner/scripts/setup-labels.sh <owner/repo>`;
    (b) build/test commands in CLAUDE.md — without them the worker cannot verify
@@ -221,7 +224,7 @@ label them").
    truncation.
 2. **Classify**: check each issue against the 10 checklist items above and sort it
    into one of three buckets:
-   - **READY** — passes the checklist. Include a proposed priority (P0/P1) to
+   - **READY** — passes the checklist. Include a proposed priority (P0/P2) to
      attach.
    - **FIXABLE** — name the missing items (e.g. no Test plan, vague acceptance
      criteria, missing `Blocked by`, **an unnecessary `Blocked by` (not a real

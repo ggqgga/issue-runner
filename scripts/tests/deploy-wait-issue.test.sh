@@ -239,6 +239,9 @@ DW_PARENT_OVERRIDE="$tmp/parent-noepic.json" run "$tmp/items.md" --parent-issue 
   || bad "⑲ 에픽 없는 부모 rc=$RC 첫 줄=[$(printf '%s\n' "$BODY" | head -1)]"
 { printf '%s\n' "$CALLS" | grep -q 'issue create.*--label P1' && ! printf '%s\n' "$CALLS" | grep -q 'issue create.*--label P0'; } && ok \
   || bad "⑲ 명시한 --priority P1 이 부모 P0 에 덮였다"
+printf '{"body":"x","labels":[]}\n' > "$tmp/parent-p2.json"
+DW_PARENT_OVERRIDE="$tmp/parent-p2.json" run "$tmp/items.md" --parent-issue 4979
+printf '%s\n' "$CALLS" | grep -q 'issue create.*--label P2' && ok || bad "⑲ 상속한 기본 P2 가 라벨에서 빠졌다(#686)"
 DW_SUBFAIL=1 run "$tmp/items.md" --parent-issue 4979
 { [ "$RC" = 3 ] && [ "$OUT" = 5200 ] && printf '%s\n' "$ERR" | grep -q 'sub-issue 연결 실패'; } && ok || bad "⑲ 연결 실패 rc=$RC out=[$OUT] (기대 3·번호) err=[$ERR]"
 DW_STAGEFAIL=1 run "$tmp/items.md"

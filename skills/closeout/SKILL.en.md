@@ -845,7 +845,7 @@ if it became that tick's Pick), and `stale_reverify` re-dispatches / `held` need
 `re-dispatched N`.
 
 Below that, **name the numbers item by item**:
-`closed: PR #4795(bodat)←#4788 · spinoff: #4823(bodat)←PR #4788 (Epic #4968 · P1) · re-dispatched: #4770(bodat, stale_reverify)`.
+`closed: PR #4795(bodat)←#4788 · spinoff: #4823(bodat)←PR #4788 (Epic #4968 · P2) · re-dispatched: #4770(bodat, stale_reverify)`.
 Write the spinoff item in the **same shape** as step 6's PR marker comment —
 `#<new number> (Epic #<N|없음> · <P>)`.
 The repo short-name rule is per `references/loop-conventions.md` §6.

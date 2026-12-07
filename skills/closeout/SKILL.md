@@ -748,7 +748,7 @@ deploy-cycle ④(서버 생존) · ⑤(남은 검증 항목을 `테스트` 이�
 `stale_reverify` 재디스패치·`held` needs-human 건은 `재디스패치 N` 으로 집계한다.
 
 그 아래 **항목마다 번호를 적는다**:
-`마감: PR #4795(bodat)←#4788 · 파생: #4823(bodat)←PR #4788 (Epic #4968 · P1) · 재디스패치: #4770(bodat, stale_reverify)`.
+`마감: PR #4795(bodat)←#4788 · 파생: #4823(bodat)←PR #4788 (Epic #4968 · P2) · 재디스패치: #4770(bodat, stale_reverify)`.
 `파생` 항목은 6단계 PR 코멘트 마커와 **같은 꼴**로 `#<새번호> (Epic #<N|없음> · <P>)` 를 적는다.
 레포 짧은 이름은 `references/loop-conventions.md` §6 대로.
 ① 의 에픽 스윕이 닫은 에픽도 같은 줄에 `에픽 종료: #285(runner, leaf 4)` 로 덧붙인다 — 닫은 게 없으면 이

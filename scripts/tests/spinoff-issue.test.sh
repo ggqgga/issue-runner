@@ -40,7 +40,7 @@ case "$*" in
     cat "$SO_PARENT"; exit 0 ;;
   *"issue view"*"--json labels,body"*)            # 발행 직후 readback
     if [ "${SO_VIEW2_FAIL:-0}" = 1 ] && [ "$(grep -c -- "--json labels,body" "$SO_CALLS")" -gt 1 ]; then exit 1; fi
-    healthy='{"labels":[{"name":"agent-ready"},{"name":"spinoff"},{"name":"P1"},{"name":"P0"}],"body":"Epic #4962\n\n## 배경"}'
+    healthy='{"labels":[{"name":"agent-ready"},{"name":"spinoff"},{"name":"P2"},{"name":"P0"}],"body":"Epic #4962\n\n## 배경"}'
     # 보강(`issue edit`)이 이미 한 번 있었으면 그 뒤 재조회는 정상값을 돌려준다(실 gh 처럼).
     if grep -q "issue edit" "$SO_CALLS" && [ "$(grep -c "issue view" "$SO_CALLS")" -gt 1 ]; then
       printf '%s' "$healthy"
@@ -101,13 +101,13 @@ run() {
 
 echo "── 발행 격자 ─────────────────────────────────────────────────────"
 
-# ① 에픽 있는 부모 — Epic 첫 줄 · P1 · 세 라벨 · 마커
-mkparent $'Epic #4962\n\n## 배경\n어쩌고.' 'P1,difficulty:easy'
+# ① 에픽 있는 부모 — Epic 첫 줄 · P2 · 세 라벨 · 마커
+mkparent $'Epic #4962\n\n## 배경\n어쩌고.' 'P2,difficulty:easy'
 run 4979
 [ "$RC" = 0 ] && [ "$OUT" = "501" ] && ok || bad "① rc=$RC out=[$OUT] err=[$ERR]"
-printf '%s\n' "$CALLS" | grep -q 'issue create.*--label agent-ready --label spinoff --label P1' \
+printf '%s\n' "$CALLS" | grep -q 'issue create.*--label agent-ready --label spinoff --label P2' \
   && ok || bad "① 세 라벨이 create 에 없다: $(printf '%s\n' "$CALLS" | grep 'issue create')"
-printf '%s\n' "$CALLS" | grep -qF -- 'pr comment 77 --repo ggqgga/BodaT --body 파생: #501 (Epic #4962 · P1)' \
+printf '%s\n' "$CALLS" | grep -qF -- 'pr comment 77 --repo ggqgga/BodaT --body 파생: #501 (Epic #4962 · P2)' \
   && ok || bad "① PR 마커 형태가 다르다: $(printf '%s\n' "$CALLS" | grep 'pr comment')"
 head -1 "$tmp/body.md" | grep -qF '<EPIC_LINE>' && ok || bad "① 원본 본문 파일을 건드렸다(읽기 전용이어야)"
 printf '%s\n' "$CALLS" | grep -q 'issue edit' && bad "① 정상 발행인데 보강 edit 를 불렀다(불필요한 쓰기)" || ok
@@ -116,7 +116,7 @@ printf '%s\n' "$CALLS" | grep -q 'issue edit' && bad "① 정상 발행인데 �
 mkparent $'## 배경\n에픽 줄 없는 단발.' 'difficulty:medium'
 run 4979
 [ "$RC" = 0 ] && ok || bad "② rc=$RC err=[$ERR]"
-printf '%s\n' "$CALLS" | grep -qF -- '--body 파생: #501 (Epic #없음 · P1)' \
+printf '%s\n' "$CALLS" | grep -qF -- '--body 파생: #501 (Epic #없음 · P2)' \
   && ok || bad "② 단발 마커 형태가 다르다: $(printf '%s\n' "$CALLS" | grep 'pr comment')"
 
 # ③ 부모 미상(`-`) — 발행조차 하지 않는다(gh 호출 0회, 무출력)
@@ -134,7 +134,7 @@ printf '%s\n' "$CALLS" | grep -q 'label create' && ok || bad "④ setup-labels.s
 printf '%s\n' "$CALLS" | grep -q 'issue create.*--label P0' && ok || bad "④ 부모 P0 상속이 라벨에 없다"
 
 # ⑤ 재시도도 실패 → 무라벨 폴백 + exit 2 + readback 없음(#223) + PR 마커는 남는다
-mkparent $'Epic #4962\n' 'P1'
+mkparent $'Epic #4962\n' 'P2'
 SO_CREATE=labelfail2 run 4979
 { [ "$RC" = 2 ] && [ "$OUT" = "501" ]; } && ok || bad "⑤ rc=$RC out=[$OUT] (기대 rc2·번호 출력)"
 printf '%s\n' "$CALLS" | grep -q 'issue create --repo ggqgga/BodaT --title 파생 제목 --body-file [^ ]*$' \
@@ -148,10 +148,10 @@ SO_CREATE=allfail run 4979
 { [ "$RC" = 1 ] && [ -z "$OUT" ]; } && ok || bad "⑥ rc=$RC out=[$OUT] (기대 rc1·무출력)"
 
 # ⑦ readback 에 spinoff 라벨이 빠져 있으면 --add-label 로 보강한다
-mkparent $'Epic #4962\n' 'P1'
+mkparent $'Epic #4962\n' 'P2'
 : > "$tmp/calls.log"
 OUT=$(SO_CALLS="$tmp/calls.log" SO_PARENT="$tmp/parent.json" \
-      SO_READBACK='{"labels":[{"name":"agent-ready"},{"name":"P1"}],"body":"Epic #4962\n"}' \
+      SO_READBACK='{"labels":[{"name":"agent-ready"},{"name":"P2"}],"body":"Epic #4962\n"}' \
       PATH="$tmp/stub:$PATH" bash "$SUT" ggqgga/BodaT 4979 77 \
       --title "파생 제목" --body-file "$tmp/body.md" 2>/dev/null)
 RC=$?
@@ -200,7 +200,7 @@ PATH="$tmp/stub:$PATH" bash "$SUT" ggqgga/BodaT 4979 77 --title T --body-file "$
 [ "$rc" = 64 ] && ok || bad "⑨ 본문 파일 없음 exit $rc (기대 64)"
 
 # ⑪ 출처 줄 — 슬롯이 있으면 둘째 줄로 치환, 슬롯 없는 옛 본문이면 둘째 줄에 끼워 넣는다(#411)
-mkparent $'Epic #4962\n\n## 배경\n어쩌고.' 'P1'
+mkparent $'Epic #4962\n\n## 배경\n어쩌고.' 'P2'
 run 4979 77
 [ "$RC" = 0 ] && [ "$(sed -n 2p "$tmp/sent-body.md")" = "Spinoff of PR #77 (issue #4979)" ] && ok \
   || bad "⑪ 슬롯 치환 — 둘째 줄이 출처 줄이 아니다(rc=$RC): [$(sed -n 2p "$tmp/sent-body.md")]"
@@ -216,7 +216,7 @@ run 4979 77 "$tmp/body-noslot.md"
   || bad "⑪ 슬롯 없음 — 둘째 줄에 끼워 넣지 않았다(rc=$RC): [$(sed -n 2p "$tmp/sent-body.md")]"
 # 단발 부모(epic=-) + 슬롯이 하나도 없는 손본문 — 첫 줄이 `## 배경` 이라 그 다음에 끼우면 본문 절을 가른다.
 # 빈 줄을 먼저 세우고 둘째 줄에 출처를 둔다(템플릿 렌더 결과와 같은 꼴).
-mkparent $'## 배경\n단발.' 'P1'
+mkparent $'## 배경\n단발.' 'P2'
 printf '## 배경\n내용.\n' > "$tmp/body-bare.md"
 run 4979 77 "$tmp/body-bare.md"
 [ "$RC" = 0 ] && [ "$(sed -n '1p;2p;3p' "$tmp/sent-body.md" | tr '\n' '|')" = "|Spinoff of PR #77 (issue #4979)|## 배경|" ] && ok \
