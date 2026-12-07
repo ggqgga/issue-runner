@@ -17,8 +17,8 @@
 # (verify-runner 는 단일 루프·직렬) — 별도 회수 스윕 없이 여기서 **먼저** 내보내
 # 재개시키고, 그 줄에 `orphan:true` 를 실어 ④ Report 가 `고아 재집` 을 남기게 한다.
 #
-# 순서: `verifying`(고아 재개) 먼저 → 그 뒤 `flow:verify` FIFO(created asc — 오래된 PR
-# 먼저). 두 라벨을 search 쿼리 둘로 각각 읽되(라벨 OR 쿼리에 기대지 않는다), **줄의 자리와
+# 순서: `verifying`(고아 재개) 먼저 → `flow:verify` 중 연결 이슈가 `P0` 인 것 → 나머지 `flow:verify`.
+# 각 칸은 FIFO(created asc — 오래된 PR 먼저). P0 조회가 실패하면 나머지 칸이다(후보에서 빼지 않는다). 두 라벨을 search 쿼리 둘로 각각 읽되(라벨 OR 쿼리에 기대지 않는다), **줄의 자리와
 # `orphan` 값은 쿼리가 아니라 현재 라벨(meta)로** 정한다 — search 인덱스 지연·부분 전이로
 # 한 PR 이 양쪽에 다 잡혀도 한 줄만 나오고(중복 제거), 두 라벨이 다 없으면(verify-pass 직후
 # 인덱스에만 남은 PR) 후보가 아니다 — 라벨이 진실이다. 각 줄 안의 FIFO 는 search 갈래
@@ -40,12 +40,12 @@ me=$(gh api user -q .login 2>/dev/null); [ -n "$me" ] || exit 0
 # shellcheck source=scripts/lib/scope.sh
 . "$SCRIPT_DIR/lib/scope.sh"   # in_scope · scope_file 기본값 — 판정은 한 자리 (#427)
 
-# 두 갈래를 임시 파일에 모아 마지막에 고아 → FIFO 순으로 합친다(bash 3.2 — 배열 누적 대신
+# 두 갈래를 임시 파일에 모아 마지막에 고아 → P0 → FIFO 순으로 합친다(bash 3.2 — 배열 누적 대신
 # 파일. 파이프라인 안의 while 은 서브셸이라 변수 누적이 부모로 안 온다).
 # 파일을 못 만들면 순서를 보장할 방법이 없으므로 후보를 내지 않고 끝낸다(fail-closed).
 buf=$(mktemp -d "${TMPDIR:-/tmp}/verify-eligible.XXXXXX") || exit 0
 trap 'rm -rf "$buf"' EXIT
-: > "$buf/orphan"; : > "$buf/fifo"; : > "$buf/seen"
+: > "$buf/orphan"; : > "$buf/p0"; : > "$buf/fifo"; : > "$buf/seen"
 
 # search_prs <label> → [{repo,pr,created}] (created asc). gh 실패면 rc 비0(빈 결과 `[]` 와 구분).
 search_prs() {
@@ -136,6 +136,9 @@ fi
     orphan=true; dest="$buf/orphan"
   elif printf '%s' "$meta" | jq -e '[.labels[].name]|index("flow:verify")' >/dev/null; then
     orphan=false; dest="$buf/fifo"
+    # P 라벨은 PR 이 아니라 이슈에 있다.
+    [ -n "$issue" ] && gh issue view "$issue" --repo "$repo" --json labels 2>/dev/null \
+      | jq -e '[.labels[].name]|index("P0")' >/dev/null && dest="$buf/p0"
   else
     continue
   fi
@@ -145,7 +148,7 @@ fi
     "$created" "$repo" "$pr" "$issue" "$head" "$ci" "$orphan" >> "$dest"
 done
 
-# 고아(재개) 먼저, 그 뒤 검증대기 — 각 줄은 created asc(FIFO).
-for f in orphan fifo; do
+# 고아(재개) 먼저, 그 뒤 검증대기(P0 → 나머지) — 각 줄은 created asc(FIFO).
+for f in orphan p0 fifo; do
   sort -s -t "$(printf '\t')" -k1,1 "$buf/$f" | cut -f2-
 done

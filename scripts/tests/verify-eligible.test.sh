@@ -63,6 +63,9 @@ case "$*" in
     shift 2; n=$1
     [ -f "$STUB_META_DIR/$n.json" ] || exit 1
     cat "$STUB_META_DIR/$n.json" ;;
+  "issue view "*"--json labels"*)
+    [ -f "$STUB_META_DIR/issue-$3.json" ] || exit 1
+    cat "$STUB_META_DIR/issue-$3.json" ;;
   *"--json statusCheckRollup"*) printf '%s\n' "$STUB_ROLLUP" ;;
   *) exit 1 ;;
 esac
@@ -208,6 +211,16 @@ meta 91 166 '["flow:verify"]' '[165,166]'
 out=$(run_sut '[]' '[{"repo":"owner/repo","pr":91}]')
 ck "연결 이슈: refs[165,166]+head 166 → issue=166(head 의 N)" \
   "$(printf '%s\n' "$out" | jq -r 'select(.pr==91)|.issue')" "166"
+
+# ── 8) P0 먼저 — 고아 다음, 나머지 앞. 라벨은 연결 이슈에 있다(PR 에는 P 라벨이 없다) ────
+# 93·95 는 이슈 조회 실패(스텁 파일 없음) — 후보에서 빠지지 않고 일반 칸에 선다.
+reset
+meta 93 193 '["flow:verify"]'
+meta 94 194 '["flow:verify"]'
+printf '{"labels":[{"name":"P0"}]}\n' > "$STUB_META_DIR/issue-194.json"
+meta 95 195 '["verifying"]'
+out=$(run_sut '[{"repo":"owner/repo","pr":95}]' '[{"repo":"owner/repo","pr":93},{"repo":"owner/repo","pr":94}]')
+ck "P0 먼저: 순서 = 95(고아) 94(P0) 93" "$(prs_of "$out")" "95 94 93"
 
 echo "verify-eligible.test: pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -104,7 +104,7 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
 
 `$SCRIPTS/verify-eligible.sh` 를 실행한다(세션 cwd 의 `.loop/repos` 스코프를 자동
 적용). 출력은 (`verifying` 또는 `flow:verify`) + `agent/issue-*` + `¬full-cycle`(#246) + `¬harvesting` PR 을
-**`verifying` 먼저, 그 다음 `flow:verify` FIFO(오래된 순)** 로, 각 줄
+**`verifying` 먼저, 그 다음 `flow:verify` 를 P0 → 나머지, 같은 칸은 FIFO(오래된 순)** 로, 각 줄
 `{repo,pr,issue,head,ci,orphan}` (ci=pass|revalidate|fail · orphan=true|false). 이게 이 루프의 큐다.
 
 - **드롭 회수는 구조로 자동**이다 — 두 갈래:
@@ -118,7 +118,7 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
 
 ## ② Pick — 한 번에 1 PR (MAX_VERIFY=1)
 
-verify-eligible 출력의 **첫 후보 1개만** 집는다(고아 우선·그 뒤 FIFO·직렬). 집으면 `$SCRIPTS/loop-beat.sh verify-runner` 를 부르고, **곧바로**
+verify-eligible 출력의 **첫 후보 1개만** 집는다(고아 우선·그 뒤 P0·그 뒤 FIFO·직렬). 집으면 `$SCRIPTS/loop-beat.sh verify-runner` 를 부르고, **곧바로**
 점유를 선언한다(closeout ② 의 `closeout-pick` 과 같은 꼴):
 `$SCRIPTS/transition.sh verify-pick <repo> <issue|-> <pr>` — PR 과 연결 이슈 양쪽에서
 `flow:verify` 를 떼고 `verifying` 을 붙인다(멱등 — 고아 재집은 이미 `verifying` 이라
