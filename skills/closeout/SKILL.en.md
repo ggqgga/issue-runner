@@ -663,6 +663,8 @@ If the PR body's `## 결정·가정` section has lines other than `없음`, appe
   was `[x]` in the PR — carry it as `- [ ] [dev] <action> … {판정 …}` with the tag and evidence **unchanged to the
   letter** (never as `[x]` — promotion reads the tag, and an `[x]` line is not carried by deploy-cycle ⑤ and vanishes).
   The tag grammar SSOT is BoDAT `script/dev-verdicts`.
+  Carry the two fragments at the end of the evidence, `안 봄:` (not checked) and `읽기 감사:` (read audit), **as they are, on the same checkbox line,
+  before the `{판정 …}` tag** (#693) — do not shorten them or move them to a new line (the BoDAT deploy-cycle report collects `안 봄:`).
 - **Not trying is not failing.** Classification is not a verdict, so it needs no attempt or failure citation — a line
   that only says "needs real hardware" is still marked by its nature and carried. Never attach a mark by default —
   `[칸 ③-prod]` goes only on lines a dev worker cannot reproduce (the moment it is attached, a line that would close
