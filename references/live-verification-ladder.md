@@ -79,8 +79,9 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
    쓴다. 다르거나 헤더가 없으면 엉뚱한 서버(3000 dev-main·옛 프로세스)를 본 것이니 밟은 결과를 버리고 `[ ]` 로 둔다. 근거 줄에 그 SHA 를 적는다.
    **화면 줄(클릭·서랍·눈확인처럼 렌더링과 JS 동작이 증거인 줄)은 `curl` 로 닫지 않고 브라우저로 밟는다**(BoDAT #8512 — `curl` 쓰기 왕복만
    하고 서랍 클릭 줄을 `{판정 건님}` 으로 넘겼는데, 머지 뒤 헤드리스로 밟으니 통과였다). 순서는 BoDAT `e2e-test` 와 같다:
-   ① `playwright-cli`(헤드리스 Chromium — m2 PATH 에 있다) `-s=<세션> open http://127.0.0.1:300N/…` → `snapshot`·`click <ref>`·`eval`·`screenshot`
-   — 쓰기는 화면에서 하고 DB 반영은 `bin/rails runner` 로 대조, 끝나면 `close` ② CDP 로 평가 못 하는 것(OS 대화상자·파일 선택창·브라우저 자체 UI)은
+   ① `playwright-cli`(헤드리스 Chromium — m2 PATH 에 있다) `-s=v<PR 번호> open http://127.0.0.1:300N/…` → `snapshot`·`click <ref>`·`eval`·`screenshot`
+   — 쓰기는 화면에서 하고 DB 반영은 `bin/rails runner` 로 대조, 끝나면 `close`(세션 이름은 반드시 `v<PR 번호>` — `-s` 없이 열면
+   `default` 세션이 남아 누가 열었는지 모른다. 닫기는 4단계 풀기에서도 한 번 더 확인한다) ② CDP 로 평가 못 하는 것(OS 대화상자·파일 선택창·브라우저 자체 UI)은
    agent-desktop MCP. 근거 줄에 누른 요소·요청 상태코드·DB 값을 적고, 통과시킨 화면은 1~2장(판정한 화면 · 저장했으면 다시 연 화면) 찍어
    그 체크아웃의 `script/evidence-shot <PR 번호> <png…> --line "<줄 요지>"`(BoDAT #8650)로 올린 뒤 stdout 마크다운(이미지 + 원본 링크)을 근거 끝에 붙인다 —
    evidence 브랜치에 커밋되고 PR 에 댓글이 달린다. 업로드 실패는 판정을 바꾸지 않는다(근거에 `스크린샷 업로드 실패` 만). 두 층 모두 도구가 서지 않았으면(설치·권한 오류) 그 줄은
@@ -90,7 +91,9 @@ E장·결정 12). 다른 레포에는 ①b 가 없다.
    `zdev_` 그룹 안에서만 나간다(dev 서버 가드가 밖을 거부한다). **Instagram·Threads 공개 쓰기는
    ①b 에서도 하지 않는다**(③ 의 공개 쓰기 규칙 그대로). `.env`·토큰·덤프 데이터를 코멘트·로그에
    옮기지 않는다.
-4. **풀기** — `script/dev-checkout --release --owner <주체> --token <2단계 토큰>`. 3001 서버를 내리고 dev-branch DB 를
+4. **풀기** — 먼저 3단계에서 연 브라우저를 닫는다: `playwright-cli -s=v<PR 번호> close`(열지 않았으면 아무 일도 없다 — 생략하지 않는다.
+   닫지 않은 헤드리스 크롬은 데몬이 launchd 아래로 떨어져 며칠씩 남는다 — 12-11 맥북에서 4개·약 2GB, 스왑이 차 E2E 가 메모리 부족으로 죽었다).
+   그다음 `script/dev-checkout --release --owner <주체> --token <2단계 토큰>`. 3001 서버를 내리고 dev-branch DB 를
    **통째로 버린 뒤** 잠금을 푼다 — 다음 전환이 dev-main DB 를 새로 복사하므로 재덤프가 필요 없다(BoDAT #8493. 옛
    `--release --resync` 의 `--resync` 는 받기만 하고 무시한다). dev-main(3000)은 그동안 그대로다.
    **exit 0 이고 마지막 줄이 `dev-branch :3001 = 내림` 일 때만 끝난 것이다.** ①b 를 밟았으면 **읽기만 했어도 생략하지 않는다** —
