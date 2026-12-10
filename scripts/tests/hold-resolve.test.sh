@@ -53,13 +53,14 @@ mkjson() {
 labels_json() {  # 콤마 목록(테스트 표기) → JSON 배열. `-`·빈 값은 [] · `none` 은 조회 실패 표식 그대로
   case "$1" in none) printf none ;; -|'') printf '[]' ;; *) jq -cn --arg s "$1" '$s | split(",")' ;; esac
 }
-# run <PR열> <이슈열|-> <이슈#|-> <PR 라벨> <이슈 라벨> <head: late|early|none>
+# run <PR열> <이슈열|-> <이슈#|-> <PR 라벨> <이슈 라벨> <head: late|early|none> [<PR 생성 시각 — 기본 모든 코멘트보다 이름>]
 GOT=""
 run() {
   local head
   case "$6" in late) head='2026-07-05T11:59:00Z' ;; early) head='2026-07-05T10:00:00Z' ;; *) head='' ;; esac
   GOT=$(HR_PR_COMMENTS_JSON="$(mkjson "$1")" HR_ISSUE_COMMENTS_JSON="$(mkjson "$2")" \
         HR_PR_LABELS="$(labels_json "$4")" HR_ISSUE_LABELS="$(labels_json "$5")" HR_HEAD_AT="$head" \
+        HR_PR_CREATED_AT="${7-2026-07-05T10:00:00Z}" \
         bash "$SUT" owner/repo 42 "$3" 2>&1)
 }
 first() { printf '%s\n' "$GOT" | head -1; }
@@ -152,8 +153,16 @@ ck "마커를 인용한 결정문은 경계가 아니라 결정문이다 → dir
 bash "$SUT" owner/repo >/dev/null 2>&1; rc=$?; [ "$rc" = 64 ] && ok || bad "인자 부족 exit $rc (기대 64)"
 [ -x "$SUT" ] && ok || bad "hold-resolve.sh 실행 비트 없음"
 
+echo "── 해소된 이슈 보류 뒤 열린 PR (#710) ──────────────────────────────────"
+# 이슈 H(11:00)·D(11:01) 뒤 11:30 에 PR 생성 — 재디스패치된 워커의 PR. PR 코멘트 시각(11:00~)은 PR 배열 안에서만 쓴다.
+run 'P,F' 'H,D' 1 '-' 'agent-ready' early '2026-07-05T11:30:00Z'; ck "재심 해소 뒤 PR 의 ✅ → pick" pick
+run 'P' 'H,D' 1 '-' 'agent:claimed' early '2026-07-05T11:30:00Z'; ck "재심 해소 뒤 PR 판정 전 → active" active
+run 'P,F' 'H,D' 1 '-' 'agent-ready' early '2026-07-05T11:00:30Z'; ck "PR 이 결정문보다 먼저 생성 → restore" restore
+run 'P,F' 'H,D,H' 1 '-' 'agent-ready' early '2026-07-05T11:30:00Z'; ck "결정문 뒤 후발 이슈 보류 → restore" restore
+run 'P,F' 'H,D' 1 '-' 'agent-ready' early ''; ck "PR 생성 시각 조회 실패 → blocked" blocked
+
 echo "── 형상 불변식 ──────────────────────────────────────────────────────────"
-# ⑴ 이슈측 단독 경계: 결론은 r·f·D 어느 것에도 의존하지 않고 H 로만 갈린다.
+# ⑴ 이슈측 단독 경계: PR 이 결정문보다 먼저 생성됐으면(#710 예외 밖) 결론은 r·f·D 어느 것에도 의존하지 않고 H 로만 갈린다.
 for pr in '-' 'F' 'R' 'R,F' 'X,X,X,X,X,F'; do
   run "$pr" 'H,D' 1 '-' 'agent-ready' early; [ "$(first)" = restore ] || bad "불변식⑴ PR=$pr H=0 → restore 아님: $(first)"
   run "$pr" 'H,D' 1 '-' 'agent-ready,hold:policy' early; [ "$(first)" = keep ] || bad "불변식⑴ PR=$pr H=1 → keep 아님: $(first)"

@@ -17,6 +17,7 @@
 #     HR_PR_LABELS · HR_ISSUE_LABELS               (JSON 배열 `["a","b"]` · `none` = 조회 실패 — 라벨 경계는
 #                                                   배열이지 쉼표가 아니다(#266, loop.jq 라벨 술어 규율))
 #     HR_HEAD_AT                                   (ISO8601 · 빈 값 = 조회 실패)
+#     HR_PR_CREATED_AT                             (ISO8601 · 빈 값 = 조회 실패 — 1) 의 #710 예외에서만 읽는다)
 #
 # ── 코멘트 분류(토큰) — 술어는 lib/loop.jq 한 자리(#426), 각 출처의 배열 안에서 **마지막 매칭 인덱스** ──
 #   H 보류 경계   is_hold_boundary  (`머지 판정: ⚠`·`Merge verdict: ⚠`·`마감 검증: ⚠` ∨ `<!-- hold-note: ` 포함)
@@ -36,7 +37,9 @@
 #
 # ── 판정 순서(계약 — 뒤집지 마라: 해소 → 착수 → 멱등 → 결정문) ─────────────────────
 #   0) PR·이슈 양쪽 경계 0            → H ? keep : pick             (보류가 없었다 — 라벨만 있으면 보류 유지)
-#   1) 이슈측 단독 경계(PR 경계 0)     → H ? keep : restore          (r·f·D 무관 — 비교하지 않고 양측 경계 복구)
+#   1) 이슈측 단독 경계(PR 경계 0)     → H ? keep : restore          (r·f 무관 — 비교하지 않고 양측 경계 복구)
+#        예외(#710): 이슈 h < 이슈 D < PR 생성(엄격) ∧ ¬H → PR 배열만으로 2)~4) (반송·판정 없으면 active)
+#        PR 생성 시각 조회 실패        → blocked pr_lookup
 #   2) 해소: f > max(h, r) ∧ head ≤ f  → L ? active : H ? keep : pick (마커보다 이른 ✅ 는 반송 이전 코드의 판정;
 #                                                                     ✅ 뒤에 커밋이 또 있으면 낡은 ✅ — #171, 3) 으로;
 #                                                                     L = 아직 돌고 있는 레인 — flow:ready 는 완료라 pick)
@@ -169,9 +172,23 @@ ambiguous() { printf 'ambiguous\nreason: %s\nnote: %s\n' "$1" "$(note_for "$1")"
 
 # 0) 양쪽 경계 0 — 보류가 없었다
 if [ "$h_pr" -lt 0 ] && [ "$h_is" -lt 0 ]; then keep_or pick; exit 0; fi
-# 1) 이슈측 단독 경계 — 비교하지 않는다(사람 결정 ⓐ)
+# 1) 이슈측 단독 경계 — 원칙은 비교하지 않고 복구(사람 결정 ⓐ). 예외 하나(#710): 이슈의 마지막 경계 뒤에 결정문이 서고
+#    **그 뒤에야 PR 이 생성됐다** — 보류가 풀려 재디스패치된 워커가 연 PR 이라 PR 쪽 경계가 있을 수 없다. 이 PR 은
+#    해소된 보류 뒤의 새 코드이므로 PR 배열만으로 2)~4) 를 판정한다. 시각 순서 h < D < PR 생성 이 엄격해야 한다 —
+#    PR 생성 뒤의 후발 이슈 보류(PR 쪽 코멘트만 실패한 부분 실패, rationale attempt 3)는 h 가 PR 생성보다 늦어 여전히 복구다.
+resumed=0
 if [ "$h_pr" -lt 0 ]; then
-  out=$(keep_or restore); echo "$out"; [ "$out" = restore ] && printf 'note: %s\n' "$NOTE_RESTORE"; exit 0
+  [ "$H" = 1 ] && { echo keep; exit 0; }
+  d_is=$(d_after "$issue_json" "$h_is")
+  if [ "${d_is:--1}" -ge 0 ]; then
+    if [ "${HR_PR_CREATED_AT+set}" = set ]; then pr_created="$HR_PR_CREATED_AT"
+    else pr_created=$(gh pr view "$pr" --repo "$repo" --json createdAt -q .createdAt 2>/dev/null) || pr_created=""; fi
+    [ -n "$pr_created" ] || blocked pr_lookup
+    pc_ep=$(to_epoch "$pr_created"); h_ep=$(to_epoch "$(created_at "$issue_json" "$h_is")"); d_ep=$(to_epoch "$(created_at "$issue_json" "$d_is")")
+    [ -n "$pc_ep" ] && [ -n "$h_ep" ] && [ -n "$d_ep" ] || blocked pr_lookup
+    [ "$h_ep" -lt "$d_ep" ] && [ "$d_ep" -lt "$pc_ep" ] && resumed=1
+  fi
+  [ "$resumed" = 1 ] || { echo restore; printf 'note: %s\n' "$NOTE_RESTORE"; exit 0; }
 fi
 
 # head 시각 — 해소(✅ 신선도, #171)와 착수(새 커밋) 둘 다 쓴다. 못 얻으면 어느 갈래도 열지 않는다(fail-closed).
@@ -198,6 +215,8 @@ fi
 
 # 3) 착수 — head 시각 vs max(h, r, f) 코멘트 시각 (✅ 뒤의 새 커밋도 착수다 — 그 ✅ 는 위에서 낡은 것으로 판정됐다)
 [ "$f_pr" -gt "$base" ] && base=$f_pr
+# 해소된 이슈 보류 뒤 열린 PR(#710)에 아직 반송도 판정도 없다 — 워커·검증 레인이 판정을 만드는 중이다.
+if [ "$resumed" = 1 ] && [ "$base" -lt 0 ]; then echo active; exit 0; fi
 if after_head "$base"; then
   # "반송 뒤 착수" 는 **이 보류 뒤의** 마커(r > h)만이다 — 옛 회차의 마커가 남은 PR 에서 사람이 직접 push 한
   # 형상을 active 로 두면 아무 레인도 없이 영구 정체한다(보조 리뷰 실측). 4) 멱등 분기와 같은 기준.
@@ -212,6 +231,8 @@ if [ "$r_pr" -gt "$h_pr" ]; then
   if [ "$A" = 1 ] || [ "$R" = 1 ]; then echo active; exit 0; fi
   echo recall; exit 0
 fi
+
+[ "$resumed" = 1 ] && { echo active; exit 0; }  # 도달 불가 방어 — PR 경계가 없어 5) 의 결정문 비교 대상이 없다
 
 # 5) 결정문 ∧ 라벨 부재
 d_pr=$(d_after "$pr_json" "$h_pr")
