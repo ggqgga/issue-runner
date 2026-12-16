@@ -115,6 +115,9 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
     `orphan:true` 를 읽어 ④ Report 에 `고아 재집 #<pr>` 한 줄을 남긴다.
   별도 스윕은 두지 않는다(근거: verify-runner-rationale §7).
 - 이 스캔은 `gh api` 조회뿐이라 비용 0 — 조용한 틱에도 매 틱 돈다.
+- **남은 브라우저 거두기** — `playwright-cli list` 에 이번 틱이 집지 않은 PR 의 `v<번호>` 세션이 `open` 으로
+  남아 있으면 `playwright-cli -s=<세션> close` 로 닫는다(이전 틱이 사다리 ①b 4단계 닫기를 건너뛰었거나 죽은 것 — 헤드리스 크롬이
+  며칠씩 남아 메모리를 잡는다). 닫은 세션은 ④ Report 에 `브라우저 거둠: <세션들>` 한 줄. `v<번호>` 가 아닌 이름(`default` 포함)은 다른 세션 것일 수 있어 손대지 않는다.
 
 ## ② Pick — 한 번에 1 PR (MAX_VERIFY=1)
 
