@@ -365,8 +365,10 @@ for form in 'gh pr merge 5 --squash # -R o/r' 'gh pr view 1 -R o/r; gh pr merge 
   run_gate "$form"
   [ "$RC" = 2 ] && ok || bad "⑺ [$form] → exit $RC (기대 2 — 머지 명령 밖의 레포 지정)"
 done
-run_gate 'gh pr view 1; gh pr merge 5 -R o/r --squash'
-[ "$RC" = 0 ] && ok || bad "⑺ 머지 조각의 -R → exit $RC (기대 0) err=[$ERR]"
+for form in 'gh pr view 1; gh pr merge 5 -R o/r --squash' 'true;gh pr merge 5 -R o/r --squash' 'true&&gh pr merge 5 --repo o/r'; do
+  run_gate "$form"
+  [ "$RC" = 0 ] && ok || bad "⑺ [$form] 머지 조각의 -R → exit $RC (기대 0 — 공백 없는 구분자 뒤 -R 을 놓쳤다) err=[$ERR]"
+done
 
 echo "── ⑻ 머지 앞 낱말·따옴표 cd·here-doc·CDPATH (Codex 2차 최종) ─────────"
 
@@ -421,7 +423,7 @@ post_run() {  # post_run <cmd> [입력 cwd] — CTX 를 채운다
     | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
 }
 
-for form in 'gh pr merge 5 -R o/r --squash' 'gh pr merge -R o/r 5 --squash' 'gh pr merge 5 --repo=o/r'; do
+for form in 'gh pr merge 5 -R o/r --squash' 'gh pr merge -R o/r 5 --squash' 'gh pr merge 5 --repo=o/r' 'true;gh pr merge 5 --repo o/r'; do
   post_run "$form"
   case "$CTX" in *"deploy-wait-issue.sh o/r 5 --sha c0ffee1234"*) ok ;; *) bad "⑼ [$form] o/r 를 못 읽었다 ctx=[$CTX]" ;; esac
 done

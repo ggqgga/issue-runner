@@ -16,18 +16,23 @@
 #             cd 가 없으면 빈 — 호출부가 그 폴더로 옮긴다) 를 채운다.
 #   실패(1) — MT_ERR 에 두 줄 안내(사유 + 다시 할 일).
 #   anchor=1 — 첫 cd 가 상대 경로면 실패. 명령 **뒤**에 도는 훅은 base 가 cd 전인지 뒤인지 모른다.
+_mt_cd_fail() {
+  MT_ERR=$(printf 'gh pr merge 와 같은 명령에 cd 가 있는데 형태(%s)를 확정할 수 없어 PR 의 레포를 알 수 없습니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.' "$1")
+}
+
 merge_target_parse() {
   MT_CMD=${1//$'\\\n'/}
   MT_REPO="" MT_TARGET="" MT_DIR="" MT_ERR=""
   local base=$2 anchor=${3:-0}
   local merge_re='(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge'
   local cd_word='(^|[^[:alnum:]_.-])(cd|pushd|popd)([^[:alnum:]_.-]|$)'
-  local seg lead merges prefix cd_targets d t first=1
+  local seg lead merges prefix cd_targets rest d t first=1
 
   # 머지 명령 자신의 조각(머지 글자부터 다음 ; & | 줄바꿈 앞까지) — -R 은 여기서만 읽는다(앞 명령의
   # `gh pr view 1 -R a; …` 를 머지의 것으로 읽으면 다른 레포를 판정한다).
   seg=$(printf '%s\n' "$MT_CMD" \
-    | awk -v re="$merge_re" '{ s = s $0 "\n" } END { if (match(s, re)) print substr(s, RSTART) }' \
+    | awk -v re="$merge_re" '{ s = s $0 "\n" } END { if (match(s, re)) {
+        i = RSTART; if (substr(s, i, 2) != "gh") i++; print substr(s, i) } }' \
     | awk '{ print; exit }' | sed -E 's/[;&|].*//')
   # 머지 명령은 조각 맨 앞이어야 한다 — 앞에 낱말이 붙으면(`env -C d`·`bash -c '…`·`git -C d … alias`·
   # `timeout`) 다른 폴더·레포에서 돌 수 있다. `(`·`$(` 는 같은 폴더라 구분자로 본다.
@@ -71,18 +76,15 @@ merge_target_parse() {
   # 있으면 단순한 꼴만 따른다: 머지 명령이 하나이고, 머지 앞이 `;`·`&&`·줄바꿈으로만 이어지며, 낱말이 든
   # 조각이 전부 `cd <폴더>` 꼴일 때. 낱말이 없으면 따를 것이 없다(MT_DIR 빈 = 호출부의 기존 폴더).
   printf '%s\n' "$MT_CMD" | tr -d "\"'\\\\" | grep -qE "$cd_word" || return 0
-  cd_fail() {
-    MT_ERR=$(printf 'gh pr merge 와 같은 명령에 cd 가 있는데 형태(%s)를 확정할 수 없어 PR 의 레포를 알 수 없습니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.' "$1")
-  }
   merges=$(printf '%s\n' "$MT_CMD" | grep -oE "$merge_re" | wc -l | tr -d ' ')
-  [ "$merges" = 1 ] || { cd_fail "gh pr merge ${merges}번"; return 1; }
+  [ "$merges" = 1 ] || { _mt_cd_fail "gh pr merge ${merges}번"; return 1; }
   prefix=$(printf '%s\n' "$MT_CMD" \
     | awk -v re="$merge_re" '{ s = s $0 "\n" } END { if (match(s, re)) {
         p = substr(s, 1, RSTART); if (substr(s, RSTART, 2) == "gh") p = substr(s, 1, RSTART - 1); print p } }')
   printf '%s\n' "$prefix" | tr -d "\"'\\\\" | grep -qE "$cd_word" || return 0
   # 따옴표·백슬래시(셸이 지우고 잇는다)·here-doc(<)·CDPATH 도 셸과 같게 해석할 수 없다.
   if printf '%s\n' "$prefix" | grep -qE '\|\||[|(){}`#<"'\''\\]|\$\(|(^|[^&])&([^&]|$)|CDPATH'; then
-    cd_fail '||·파이프·서브셸·$(...)·백틱·&·주석·따옴표·백슬래시·here-doc·CDPATH 중 하나'
+    _mt_cd_fail '||·파이프·서브셸·$(...)·백틱·&·주석·따옴표·백슬래시·here-doc·CDPATH 중 하나'
     return 1
   fi
   # && 뒤의 cd 는 앞 명령이 성공해야 실행된다 — 앞도 cd(폴더 확인됨)일 때만 따른다
@@ -101,11 +103,13 @@ merge_target_parse() {
         if (iscd && and_ && !prev) { print "!&& " line; prev = 0; next }
         if (iscd) { print (n < 2 ? "~" : f[2]); prev = 1 } else prev = 0
       }')
-  d=$base
-  while IFS= read -r t; do
+  d=$base rest=$cd_targets
+  while [ -n "$rest" ]; do
+    t=${rest%%$'\n'*}
+    case "$rest" in *$'\n'*) rest=${rest#*$'\n'} ;; *) rest="" ;; esac
     case "$t" in
-      "!"*) cd_fail "${t#!}"; return 1 ;;
-      *[\$\`\"\'\\*?]* | -*) cd_fail "cd $t"; return 1 ;;
+      "!"*) _mt_cd_fail "${t#!}"; return 1 ;;
+      *[\$\`\"\'\\*?]* | -*) _mt_cd_fail "cd $t"; return 1 ;;
       "~") t=$HOME ;;
       "~/"*) t="$HOME/${t#\~/}" ;;
     esac
@@ -118,9 +122,7 @@ merge_target_parse() {
     fi
     first=0
     # 상대 cd 는 셸처럼 물려받은 CDPATH 까지 따른다(경로를 직접 이어 붙이면 셸과 달라진다).
-    d=$(cd "$d" 2>/dev/null && cd "$t" >/dev/null 2>&1 && pwd) || { cd_fail "cd $t"; return 1; }
-  done <<EOF
-$cd_targets
-EOF
+    d=$(cd "$d" 2>/dev/null && cd "$t" >/dev/null 2>&1 && pwd) || { _mt_cd_fail "cd $t"; return 1; }
+  done
   MT_DIR=$d
 }
