@@ -24,7 +24,10 @@ Agent(subagent_type: "general-purpose", model: "opus", run_in_background: true,
 탐색 도구: <REPO_DIR>/.codegraph 인덱스가 있으면 기존 코드 탐색에 반복 grep/Read
 스캔 대신 codegraph CLI 를 우선 사용하라 (PATH: ~/.local/bin) —
 `codegraph query|callers|callees|impact -p <REPO_DIR> <심볼>`,
-변경 파일의 영향 테스트는 `codegraph affected -p <REPO_DIR> <파일...>`.
+변경 파일의 영향 테스트 후보는 `codegraph affected -p <REPO_DIR> <파일...>`.
+한계 둘: ① `affected` 는 간접 의존까지 넓게 잡는다(2026-12-22 BoDAT 실측 — 파일 하나에 240개).
+목록을 통째로 돌리지 말고 참고만 하며, 바꾼 부분의 테스트만 골라 돌려라. ② `callers`·`impact` 는
+테스트 블록(`test "…" do`) 안의 호출을 놓친다 — 이름을 바꾸거나 지울 때는 grep 으로도 확인하라.
 인덱스는 메인 체크아웃(<REPO_DIR>) 기준이라 너의 worktree 변경분은 반영돼 있지
 않다 — 탐색 보조로만 쓰고 최종 확인은 <WT_PATH> 실파일로 하라.
 인덱스가 없으면 이 단락은 무시하라.
