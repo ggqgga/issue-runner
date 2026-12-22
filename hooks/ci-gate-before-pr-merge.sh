@@ -14,6 +14,8 @@ input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null)
 [ -z "$cmd" ] && cmd=$(printf '%s' "$input" \
   | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p' | head -1)
+# 줄 연속(\ + 줄바꿈)은 셸이 지우고 잇는다 — 이은 글자로 판정해야 `c\<줄바꿈>d` 같은 cd 가 숨지 않는다.
+cmd=${cmd//$'\\\n'/}
 
 # self-filter — settings 의 if 매칭이 빠진 경로에서도 안전하게 패스스루.
 printf '%s' "$cmd" \
@@ -23,7 +25,33 @@ printf '%s' "$cmd" \
 # --repo 플래그 (#47) — closeout 등 계정 전체 머저는 cwd 밖 레포 PR을 머지한다.
 # 있으면 조회·캐시 경로를 그 레포 기준으로 잡고, 없으면 cwd 기준(기존 동작 100% 보존).
 # gh 의 줄임형 -R 도 같은 플래그다(-R o/r · -R=o/r).
-flag_repo=$(printf '%s' "$cmd" | sed -n -E 's/(^|.*[[:space:]])(--repo|-R)[ =]+([^ ]+).*/\3/p' | head -1)
+# 머지 명령 자신의 조각(머지 글자부터 다음 ; & | 줄바꿈 앞까지)에서만 읽는다 — 앞 명령의 -R(`gh pr view 1 -R a;
+# gh pr merge 5`)을 머지의 것으로 읽으면 다른 레포를 판정한다. 그 조각에서 # 뒤에 레포 플래그가 오면 주석 속
+# 가짜와 진짜를 가를 수 없어 차단한다. 명령 안의 GH_REPO 는 -R 없이 레포를 바꾸므로 -R 을 요구한다.
+# 머지 명령은 조각 맨 앞이어야 한다 — 앞에 낱말이 붙으면(`env -C d`·`bash -c '…`·`git -C d … alias`·`x=$(`)
+# 다른 폴더·레포에서 돌 수 있어 판정할 수 없다(fail-closed).
+merge_seg=$(printf '%s\n' "$cmd" \
+  | awk '{ s = s $0 "\n" } END { if (match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) print substr(s, RSTART) }' \
+  | awk '{ print; exit }' | sed -E 's/[;&|].*//')
+merge_lead=$(printf '%s\n' "$cmd" | awk '{ s = s $0 "\n" } END {
+  if (!match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) exit
+  p = substr(s, 1, RSTART); if (substr(s, RSTART, 2) == "gh") p = substr(s, 1, RSTART - 1)
+  l = ""; for (i = length(p); i > 0; i--) { c = substr(p, i, 1); if (index(";&|(\n", c)) break; l = c l }
+  print l }')
+case "$merge_lead" in
+  *[![:space:]]*)
+    printf 'gh pr merge 앞에 다른 낱말(%s)이 붙어 있어 어느 폴더·레포에서 실행될지 확정할 수 없습니다 — 차단합니다.\ngh pr merge 를 단독 명령(필요하면 -R owner/repo)으로 다시 시도하세요.\n' "$merge_lead" >&2
+    exit 2 ;;
+esac
+if printf '%s\n' "$merge_seg" | grep -qE '(^|[[:space:]])#.*(--repo|-R)'; then
+  printf 'gh pr merge 명령의 주석(#) 뒤에 레포 플래그가 있어 진짜 대상 레포를 확정할 수 없습니다 — 차단합니다.\n주석을 빼고 다시 시도하세요.\n' >&2
+  exit 2
+fi
+flag_repo=$(printf '%s' "$merge_seg" | sed -n -E 's/(^|.*[[:space:]])(--repo|-R)[ =]+([^ ]+).*/\3/p' | head -1)
+if [ -z "$flag_repo" ] && printf '%s\n' "$cmd" | grep -q 'GH_REPO'; then
+  printf 'gh pr merge 와 같은 명령에 GH_REPO 가 있어 PR 의 레포를 확정할 수 없습니다 — 차단합니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.\n' >&2
+  exit 2
+fi
 gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo 주입.
   if [ -n "$flag_repo" ]; then gh pr view "$1" --repo "$flag_repo" "${@:2}"
   else gh pr view "$1" "${@:2}"; fi
@@ -38,7 +66,7 @@ gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo �
 # 차단한다(fail-closed — 잘못 통과는 치명적, 헛차단은 -R 한 번이면 풀린다). 낱말이 없으면 기존 동작.
 if [ -z "$flag_repo" ]; then
   cd_word='(^|[^[:alnum:]_.-])(cd|pushd|popd)([^[:alnum:]_.-]|$)'
-  if printf '%s\n' "$cmd" | grep -qE "$cd_word"; then
+  if printf '%s\n' "$cmd" | tr -d "\"'\\\\" | grep -qE "$cd_word"; then
     deny_cd() {
       printf 'gh pr merge 와 같은 명령에 cd 가 있는데 형태(%s)를 확정할 수 없어 PR 의 레포를 알 수 없습니다 — 차단합니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.\n' "$1" >&2
       exit 2
@@ -46,13 +74,28 @@ if [ -z "$flag_repo" ]; then
     merges=$(printf '%s\n' "$cmd" | grep -oE '(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge' | wc -l | tr -d ' ')
     [ "$merges" = 1 ] || deny_cd "gh pr merge ${merges}번"
     prefix=$(printf '%s\n' "$cmd" \
-      | awk '{ s = s $0 "\n" } END { if (match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) print substr(s, 1, RSTART) }')
-    if printf '%s\n' "$prefix" | grep -qE "$cd_word"; then
-      printf '%s\n' "$prefix" | grep -qE '\|\||[|(){}`]|\$\(|(^|[^&])&([^&]|$)' \
-        && deny_cd '||·파이프·서브셸·$(...)·백틱·& 중 하나'
+      | awk '{ s = s $0 "\n" } END { if (match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) {
+          p = substr(s, 1, RSTART); if (substr(s, RSTART, 2) == "gh") p = substr(s, 1, RSTART - 1); print p } }')
+    if printf '%s\n' "$prefix" | tr -d "\"'\\\\" | grep -qE "$cd_word"; then
+      # 따옴표·백슬래시(셸이 지우고 잇는다)·here-doc(<)·CDPATH 도 셸과 같게 해석할 수 없어 차단한다.
+      printf '%s\n' "$prefix" | grep -qE '\|\||[|(){}`#<"'\''\\]|\$\(|(^|[^&])&([^&]|$)|CDPATH' \
+        && deny_cd '||·파이프·서브셸·$(...)·백틱·&·주석·따옴표·백슬래시·here-doc·CDPATH 중 하나'
+      # && 뒤의 cd 는 앞 명령이 성공해야 실행된다 — 앞도 cd(폴더 확인됨)일 때만 따르고, 아니면 차단
+      # (`false && cd x` 를 따르면 셸이 안 간 폴더를 판정한다). && 뒤 줄바꿈도 이어진 것으로 본다.
       cd_targets=$(printf '%s\n' "$prefix" \
-        | awk '{ gsub(/&&|;/, "\n"); print }' \
-        | awk -v re="$cd_word" '$0 ~ re { sub(/^[[:space:]]+/, ""); if ($1 != "cd" || NF > 2) print "!" $0; else print ($2 == "" ? "~" : $2) }')
+        | awk '{ gsub(/&&/, "\n\001"); gsub(/;/, "\n"); print }' \
+        | awk -v re="$cd_word" '{
+            line = $0; and_ = 0
+            if (substr(line, 1, 1) == "\001") { and_ = 1; line = substr(line, 2) }
+            sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line)
+            if (line == "") { if (and_) pend = 1; next }
+            if (pend) { and_ = 1; pend = 0 }
+            n = split(line, f, /[[:space:]]+/)
+            iscd = (f[1] == "cd" && n <= 2)
+            if (line ~ re && !iscd) { print "!" line; prev = 0; next }
+            if (iscd && and_ && !prev) { print "!&& " line; prev = 0; next }
+            if (iscd) { print (n < 2 ? "~" : f[2]); prev = 1 } else prev = 0
+          }')
       d=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
       [ -z "$d" ] && d=$(pwd)
       while IFS= read -r t; do
@@ -62,8 +105,7 @@ if [ -z "$flag_repo" ]; then
           "~") t=$HOME ;;
           "~/"*) t="$HOME/${t#\~/}" ;;
         esac
-        case "$t" in /*) ;; *) t="$d/$t" ;; esac
-        d=$(cd "$t" 2>/dev/null && pwd) || deny_cd "cd $t"
+        d=$(cd "$d" 2>/dev/null && cd "$t" >/dev/null 2>&1 && pwd) || deny_cd "cd $t"
       done <<EOF
 $cd_targets
 EOF
