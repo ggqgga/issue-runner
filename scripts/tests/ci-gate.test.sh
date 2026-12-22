@@ -241,5 +241,85 @@ case "$ctx" in
   *) bad "⑸ 머지 큐 대기(OPEN)로 남은 통로 PR 에 발행 요구 없음 out=[$out]" ;;
 esac
 
+echo "── ⑹ 명령 안의 cd — -R 없으면 cd 로 도착한 폴더에서 판정 ────────────"
+
+# 훅은 셸보다 먼저, 세션 폴더에서 돈다 — `cd <다른 레포> && gh pr merge N` 의 cd 는 훅이 끝난 뒤에야
+# 실행된다. 무시하면 세션 레포의 같은 번호를 판정한다: 그게 이슈면 헛차단, CI 초록 PR 이면 게이트 우회.
+# 세션 폴더($tmp/cwd)엔 레포가 없고, 대상 레포 b 는 $tmp/home/b(git + bin/ci). gh 스텁은 b 안에서만
+# 답한다 — 훅이 cd 를 무시하면 세션 폴더에서 조회하다 실패한다(2).
+b="$tmp/home/b"
+mkdir -p "$b/bin"
+git -C "$b" init -q
+printf '#!/bin/sh\nexit 0\n' > "$b/bin/ci"
+chmod +x "$b/bin/ci"
+cat > "$tmp/stub/gh" <<STUB
+#!/bin/sh
+[ "\$(pwd -P)" = "$(cd "$b" && pwd -P)" ] || exit 1
+case "\$*" in
+  *"pr view"*headRefOid*) echo '{"headRefOid":"cdcdcd00"}' ;;
+  *"pr view"*files*)      echo '{"files":[{"path":"bin/ci"}]}' ;;
+  *) echo '' ;;
+esac
+STUB
+chmod +x "$tmp/stub/gh"
+echo pass > "$cache/cdcdcd00.result"
+
+# 절대경로 · ~ · 여러 줄(JSON \n) · 상대 cd 연쇄 — 모두 b 에 도착하므로 캐시 pass 로 통과.
+for form in "cd $b && gh pr merge 5 --squash" 'cd ~/b; gh pr merge 5 --squash' \
+  'cd ~/b\ngh label list\ngh pr merge 5 --squash' 'cd ~ && cd b && gh pr merge 5 --squash'; do
+  run_gate "$form"
+  [ "$RC" = 0 ] && ok || bad "⑹ [$form] → exit $RC (기대 0 — cd 를 따라가지 않았다) err=[$ERR]"
+done
+
+# 상대 cd 는 훅 입력의 cwd(세션 폴더)에서 출발한다.
+RC=0
+printf '{"cwd":"%s","tool_input":{"command":"cd b && gh pr merge 5 --squash"}}' "$tmp/home" \
+  | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$DIR" PATH="$tmp/stub:$PATH" \
+      bash "$GATE") >/dev/null 2>"$tmp/err" || RC=$?
+[ "$RC" = 0 ] && ok || bad "⑹ 입력 cwd 기준 상대 cd → exit $RC (기대 0) err=[$(cat "$tmp/err")]"
+
+# cd 가 없거나 머지 뒤에만 있으면 지금처럼 세션 폴더 기준 — 여기선 조회 실패로 차단.
+for form in 'gh pr merge 5 --squash' 'gh pr merge 5 --squash; cd ~/b'; do
+  run_gate "$form"
+  [ "$RC" = 2 ] && ok || bad "⑹ [$form] → exit $RC (기대 2 — 머지 앞 cd 만 따른다)"
+done
+
+# 해석할 수 없는 cd(변수·따옴표·cd -·없는 폴더)는 -R 을 붙이라며 차단(fail-closed).
+for form in 'cd $X && gh pr merge 5 --squash' 'cd - && gh pr merge 5 --squash' \
+  'cd ~/nope && gh pr merge 5 --squash' "cd '~/b' && gh pr merge 5 --squash"; do
+  run_gate "$form"
+  [ "$RC" = 2 ] && ok || bad "⑹ [$form] → exit $RC (기대 2 — 해석 불가 cd 는 차단)"
+  case "$ERR" in *"-R owner/repo"*) ok ;; *) bad "⑹ [$form] -R 안내 없음 err=[$ERR]" ;; esac
+done
+
+# 셸 의미를 흉내 내다 틀리면 우회다 — 단순한 형태 밖은 전부 -R 을 요구하며 차단해야 한다(Codex 리뷰).
+# 스텁은 b 에서만 답하므로, 훅이 b 로 잘못 옮겨 가면 0(통과)이 나와 여기서 잡힌다.
+for form in 'builtin cd ~/b; gh pr merge 5 --squash' 'command cd ~/b; gh pr merge 5 --squash' \
+  'true || cd ~/b; gh pr merge 5 --squash' '(cd ~/b); gh pr merge 5 --squash' \
+  'echo $(cd ~/b); gh pr merge 5 --squash' 'cd ~/b | cat; gh pr merge 5 --squash' \
+  'cd ~/b & gh pr merge 5 --squash' 'pushd ~/b; gh pr merge 5 --squash' \
+  'echo gh pr merge; cd ~/b; gh pr merge 5 --squash' 'cd ~/b; gh pr merge 5 --squash; gh pr merge 6'; do
+  run_gate "$form"
+  [ "$RC" = 2 ] && ok || bad "⑹ [$form] → exit $RC (기대 2 — 셸 의미를 흉내 내다 우회)"
+  case "$ERR" in *"-R owner/repo"*) ok ;; *) bad "⑹ [$form] -R 안내 없음 err=[$ERR]" ;; esac
+done
+
+# -R 을 붙이면 cd 가 어떤 꼴이든 지금처럼 그 레포 기준이다(cd 해석을 건너뛴다).
+mkdir -p "$tmp/proj/r/bin"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/proj/r/bin/ci"
+chmod +x "$tmp/proj/r/bin/ci"
+cat > "$tmp/stub/gh" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *"pr view"*headRefOid*) echo '{"headRefOid":"deadbeef00"}' ;;
+  *"pr view"*files*)      echo '{"files":[{"path":"bin/ci"}]}' ;;
+  *) echo '' ;;
+esac
+STUB
+chmod +x "$tmp/stub/gh"
+echo pass > "$cache/deadbeef00.result"
+run_gate 'true || cd $X; gh pr merge 5 -R o/r --squash'
+[ "$RC" = 0 ] && ok || bad "⑹ -R 이 있으면 cd 해석 생략 → exit $RC (기대 0) err=[$ERR]"
+
 echo "ci-gate.test: pass=$pass fail=$fail"
 [ "$fail" = 0 ]

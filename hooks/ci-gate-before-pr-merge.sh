@@ -29,6 +29,49 @@ gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo �
   else gh pr view "$1" "${@:2}"; fi
 }
 
+# 명령 안의 cd — 훅은 셸보다 먼저, 세션 폴더에서 돈다. `cd <다른 레포> && gh pr merge N` 의 cd 를
+# 무시하면 세션 레포의 같은 번호를 판정한다(그게 CI 초록 PR 이면 게이트 우회). -R 이 없고 명령에
+# cd·pushd·popd 낱말이 있으면: 셸 의미를 흉내 내지 않고 **단순한 형태만** 따른다 — 머지 명령이 하나이고,
+# 머지 앞이 `;`·`&&`·줄바꿈으로만 이어지며, cd 낱말이 든 조각이 전부 `cd <폴더>` 꼴일 때. 그 cd 들을
+# 차례로 따라가 도착한 폴더로 옮기면 아래 gh·git 조회가 전부 그 폴더 기준이 된다. 그 밖(||·파이프·
+# 서브셸·$(...)·백틱·& 배경·builtin cd·변수·따옴표·cd -·없는 폴더·머지 여러 번)은 -R 을 요구하며
+# 차단한다(fail-closed — 잘못 통과는 치명적, 헛차단은 -R 한 번이면 풀린다). 낱말이 없으면 기존 동작.
+if [ -z "$flag_repo" ]; then
+  cd_word='(^|[^[:alnum:]_.-])(cd|pushd|popd)([^[:alnum:]_.-]|$)'
+  if printf '%s\n' "$cmd" | grep -qE "$cd_word"; then
+    deny_cd() {
+      printf 'gh pr merge 와 같은 명령에 cd 가 있는데 형태(%s)를 확정할 수 없어 PR 의 레포를 알 수 없습니다 — 차단합니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.\n' "$1" >&2
+      exit 2
+    }
+    merges=$(printf '%s\n' "$cmd" | grep -oE '(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge' | wc -l | tr -d ' ')
+    [ "$merges" = 1 ] || deny_cd "gh pr merge ${merges}번"
+    prefix=$(printf '%s\n' "$cmd" \
+      | awk '{ s = s $0 "\n" } END { if (match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) print substr(s, 1, RSTART) }')
+    if printf '%s\n' "$prefix" | grep -qE "$cd_word"; then
+      printf '%s\n' "$prefix" | grep -qE '\|\||[|(){}`]|\$\(|(^|[^&])&([^&]|$)' \
+        && deny_cd '||·파이프·서브셸·$(...)·백틱·& 중 하나'
+      cd_targets=$(printf '%s\n' "$prefix" \
+        | awk '{ gsub(/&&|;/, "\n"); print }' \
+        | awk -v re="$cd_word" '$0 ~ re { sub(/^[[:space:]]+/, ""); if ($1 != "cd" || NF > 2) print "!" $0; else print ($2 == "" ? "~" : $2) }')
+      d=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+      [ -z "$d" ] && d=$(pwd)
+      while IFS= read -r t; do
+        case "$t" in
+          "!"*) deny_cd "${t#!}" ;;
+          *[\$\`\"\'\\*?]* | -*) deny_cd "cd $t" ;;
+          "~") t=$HOME ;;
+          "~/"*) t="$HOME/${t#\~/}" ;;
+        esac
+        case "$t" in /*) ;; *) t="$d/$t" ;; esac
+        d=$(cd "$t" 2>/dev/null && pwd) || deny_cd "cd $t"
+      done <<EOF
+$cd_targets
+EOF
+      cd "$d" || deny_cd "cd $d"
+    fi
+  fi
+fi
+
 # PR 대상 추출 — `gh pr merge` 는 <번호>·<URL>·<브랜치명> 을 모두 받는다.
 # "gh pr merge" 뒤 첫 비플래그 토큰이 대상 (플래그만 있으면 현재 브랜치 PR).
 # 띄어 쓴 레포 플래그(-R o/r · --repo o/r)는 값까지 건너뛴다 — 값을 대상으로 읽으면 차단된다.
