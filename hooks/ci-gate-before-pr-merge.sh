@@ -22,34 +22,43 @@ printf '%s' "$cmd" \
   | grep -qE '(^|[[:space:];|&])gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' \
   || exit 0
 
-# --repo 플래그 (#47) — closeout 등 계정 전체 머저는 cwd 밖 레포 PR을 머지한다.
-# 있으면 조회·캐시 경로를 그 레포 기준으로 잡고, 없으면 cwd 기준(기존 동작 100% 보존).
-# gh 의 줄임형 -R 도 같은 플래그다(-R o/r · -R=o/r).
-# 머지 명령 자신의 조각(머지 글자부터 다음 ; & | 줄바꿈 앞까지)에서만 읽는다 — 앞 명령의 -R(`gh pr view 1 -R a;
-# gh pr merge 5`)을 머지의 것으로 읽으면 다른 레포를 판정한다. 그 조각에서 # 뒤에 레포 플래그가 오면 주석 속
-# 가짜와 진짜를 가를 수 없어 차단한다. 명령 안의 GH_REPO 는 -R 없이 레포를 바꾸므로 -R 을 요구한다.
-# 머지 명령은 조각 맨 앞이어야 한다 — 앞에 낱말이 붙으면(`env -C d`·`bash -c '…`·`git -C d … alias`·`x=$(`)
-# 다른 폴더·레포에서 돌 수 있어 판정할 수 없다(fail-closed).
-merge_seg=$(printf '%s\n' "$cmd" \
-  | awk '{ s = s $0 "\n" } END { if (match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) print substr(s, RSTART) }' \
-  | awk '{ print; exit }' | sed -E 's/[;&|].*//')
-merge_lead=$(printf '%s\n' "$cmd" | awk '{ s = s $0 "\n" } END {
-  if (!match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) exit
-  p = substr(s, 1, RSTART); if (substr(s, RSTART, 2) == "gh") p = substr(s, 1, RSTART - 1)
-  l = ""; for (i = length(p); i > 0; i--) { c = substr(p, i, 1); if (index(";&|(\n", c)) break; l = c l }
-  print l }')
-case "$merge_lead" in
-  *[![:space:]]*)
-    printf 'gh pr merge 앞에 다른 낱말(%s)이 붙어 있어 어느 폴더·레포에서 실행될지 확정할 수 없습니다 — 차단합니다.\ngh pr merge 를 단독 명령(필요하면 -R owner/repo)으로 다시 시도하세요.\n' "$merge_lead" >&2
-    exit 2 ;;
-esac
-if printf '%s\n' "$merge_seg" | grep -qE '(^|[[:space:]])#.*(--repo|-R)'; then
-  printf 'gh pr merge 명령의 주석(#) 뒤에 레포 플래그가 있어 진짜 대상 레포를 확정할 수 없습니다 — 차단합니다.\n주석을 빼고 다시 시도하세요.\n' >&2
+# scripts/ 위치 — local-ci.sh 와 같은 규칙: ISSUE_RUNNER_SCRIPTS 환경변수 → 이 훅 파일
+# (심링크면 따라간 실제 위치)의 ../scripts → 설치 경로(README 설치 계약).
+src="$0"
+while [ -L "$src" ]; do
+  d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
+  case "$src" in /*) ;; *) src="$d/$src" ;; esac
+done
+find_script() {  # <name> → 실행 가능한 경로 또는 빈 문자열
+  local cand
+  for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
+    [ -n "$cand" ] && [ -x "$cand/$1" ] && { printf '%s' "$cand/$1"; return; }
+  done
+}
+
+# 대상·레포·명령 안 cd 해석은 scripts/lib/merge-target.sh 한 자리(머지 뒤 훅과 같은 읽기 — #718).
+# --repo/-R(#47 — closeout 등 계정 전체 머저는 cwd 밖 레포를 머지한다)은 머지 조각에서만 읽고,
+# 없으면 명령 안의 단순한 cd 를 따라간 폴더(없으면 세션 폴더) 기준이다. 해석 불가는 차단(fail-closed).
+# 훅은 셸보다 먼저 세션 폴더에서 돈다 — cd 를 무시하면 다른 레포의 같은 번호를 판정한다(#714).
+mt_lib=""
+for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
+  [ -n "$cand" ] && [ -f "$cand/lib/merge-target.sh" ] && { mt_lib="$cand/lib/merge-target.sh"; break; }
+done
+if [ -z "$mt_lib" ]; then
+  printf 'gh pr merge 판정 불가 — scripts/lib/merge-target.sh 를 찾지 못했습니다(issue-runner 설치·심링크 확인, ISSUE_RUNNER_SCRIPTS 로 지정 가능). 차단합니다.\n' >&2
   exit 2
 fi
-flag_repo=$(printf '%s' "$merge_seg" | sed -n -E 's/(^|.*[[:space:]])(--repo|-R)[ =]+([^ ]+).*/\3/p' | head -1)
-if [ -z "$flag_repo" ] && printf '%s\n' "$cmd" | grep -q 'GH_REPO'; then
-  printf 'gh pr merge 와 같은 명령에 GH_REPO 가 있어 PR 의 레포를 확정할 수 없습니다 — 차단합니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.\n' >&2
+# shellcheck source=scripts/lib/merge-target.sh
+. "$mt_lib"
+base=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+[ -z "$base" ] && base=$(pwd)
+if ! merge_target_parse "$cmd" "$base"; then
+  printf '%s — 차단합니다.\n%s\n' "${MT_ERR%%$'\n'*}" "${MT_ERR#*$'\n'}" >&2
+  exit 2
+fi
+cmd=$MT_CMD flag_repo=$MT_REPO target=$MT_TARGET
+if [ -n "$MT_DIR" ] && ! cd "$MT_DIR"; then
+  printf 'gh pr merge 앞의 cd 로 도착할 폴더(%s)로 옮기지 못했습니다 — 차단합니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.\n' "$MT_DIR" >&2
   exit 2
 fi
 gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo 주입.
@@ -57,76 +66,6 @@ gh_pr_view() {  # $1=대상, 이후=추가 인자. flag_repo 있으면 --repo �
   else gh pr view "$1" "${@:2}"; fi
 }
 
-# 명령 안의 cd — 훅은 셸보다 먼저, 세션 폴더에서 돈다. `cd <다른 레포> && gh pr merge N` 의 cd 를
-# 무시하면 세션 레포의 같은 번호를 판정한다(그게 CI 초록 PR 이면 게이트 우회). -R 이 없고 명령에
-# cd·pushd·popd 낱말이 있으면: 셸 의미를 흉내 내지 않고 **단순한 형태만** 따른다 — 머지 명령이 하나이고,
-# 머지 앞이 `;`·`&&`·줄바꿈으로만 이어지며, cd 낱말이 든 조각이 전부 `cd <폴더>` 꼴일 때. 그 cd 들을
-# 차례로 따라가 도착한 폴더로 옮기면 아래 gh·git 조회가 전부 그 폴더 기준이 된다. 그 밖(||·파이프·
-# 서브셸·$(...)·백틱·& 배경·builtin cd·변수·따옴표·cd -·없는 폴더·머지 여러 번)은 -R 을 요구하며
-# 차단한다(fail-closed — 잘못 통과는 치명적, 헛차단은 -R 한 번이면 풀린다). 낱말이 없으면 기존 동작.
-if [ -z "$flag_repo" ]; then
-  cd_word='(^|[^[:alnum:]_.-])(cd|pushd|popd)([^[:alnum:]_.-]|$)'
-  if printf '%s\n' "$cmd" | tr -d "\"'\\\\" | grep -qE "$cd_word"; then
-    deny_cd() {
-      printf 'gh pr merge 와 같은 명령에 cd 가 있는데 형태(%s)를 확정할 수 없어 PR 의 레포를 알 수 없습니다 — 차단합니다.\ngh pr merge 에 -R owner/repo 를 붙여 다시 시도하세요.\n' "$1" >&2
-      exit 2
-    }
-    merges=$(printf '%s\n' "$cmd" | grep -oE '(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge' | wc -l | tr -d ' ')
-    [ "$merges" = 1 ] || deny_cd "gh pr merge ${merges}번"
-    prefix=$(printf '%s\n' "$cmd" \
-      | awk '{ s = s $0 "\n" } END { if (match(s, /(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge/)) {
-          p = substr(s, 1, RSTART); if (substr(s, RSTART, 2) == "gh") p = substr(s, 1, RSTART - 1); print p } }')
-    if printf '%s\n' "$prefix" | tr -d "\"'\\\\" | grep -qE "$cd_word"; then
-      # 따옴표·백슬래시(셸이 지우고 잇는다)·here-doc(<)·CDPATH 도 셸과 같게 해석할 수 없어 차단한다.
-      printf '%s\n' "$prefix" | grep -qE '\|\||[|(){}`#<"'\''\\]|\$\(|(^|[^&])&([^&]|$)|CDPATH' \
-        && deny_cd '||·파이프·서브셸·$(...)·백틱·&·주석·따옴표·백슬래시·here-doc·CDPATH 중 하나'
-      # && 뒤의 cd 는 앞 명령이 성공해야 실행된다 — 앞도 cd(폴더 확인됨)일 때만 따르고, 아니면 차단
-      # (`false && cd x` 를 따르면 셸이 안 간 폴더를 판정한다). && 뒤 줄바꿈도 이어진 것으로 본다.
-      cd_targets=$(printf '%s\n' "$prefix" \
-        | awk '{ gsub(/&&/, "\n\001"); gsub(/;/, "\n"); print }' \
-        | awk -v re="$cd_word" '{
-            line = $0; and_ = 0
-            if (substr(line, 1, 1) == "\001") { and_ = 1; line = substr(line, 2) }
-            sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line)
-            if (line == "") { if (and_) pend = 1; next }
-            if (pend) { and_ = 1; pend = 0 }
-            n = split(line, f, /[[:space:]]+/)
-            iscd = (f[1] == "cd" && n <= 2)
-            if (line ~ re && !iscd) { print "!" line; prev = 0; next }
-            if (iscd && and_ && !prev) { print "!&& " line; prev = 0; next }
-            if (iscd) { print (n < 2 ? "~" : f[2]); prev = 1 } else prev = 0
-          }')
-      d=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
-      [ -z "$d" ] && d=$(pwd)
-      while IFS= read -r t; do
-        case "$t" in
-          "!"*) deny_cd "${t#!}" ;;
-          *[\$\`\"\'\\*?]* | -*) deny_cd "cd $t" ;;
-          "~") t=$HOME ;;
-          "~/"*) t="$HOME/${t#\~/}" ;;
-        esac
-        d=$(cd "$d" 2>/dev/null && cd "$t" >/dev/null 2>&1 && pwd) || deny_cd "cd $t"
-      done <<EOF
-$cd_targets
-EOF
-      cd "$d" || deny_cd "cd $d"
-    fi
-  fi
-fi
-
-# PR 대상 추출 — `gh pr merge` 는 <번호>·<URL>·<브랜치명> 을 모두 받는다.
-# "gh pr merge" 뒤 첫 비플래그 토큰이 대상 (플래그만 있으면 현재 브랜치 PR).
-# 띄어 쓴 레포 플래그(-R o/r · --repo o/r)는 값까지 건너뛴다 — 값을 대상으로 읽으면 차단된다.
-target=$(printf '%s' "$cmd" | awk '{
-  for (i = 1; i <= NF - 2; i++)
-    if ($i ~ /(^|[;|&])gh$/ && $(i+1) == "pr" && $(i+2) == "merge") {
-      for (j = i + 3; j <= NF; j++) {
-        if ($(j) == "-R" || $(j) == "--repo") { j++; continue }
-        if ($(j) !~ /^-/) { print $(j); exit }
-      }
-      exit
-    }
-}')
 if [ -n "$target" ]; then
   case "$target" in
     *[!0-9]*) # URL·브랜치명 — gh 로 PR 번호 해석 (gh pr view 도 세 형태 모두 받음)
@@ -144,19 +83,6 @@ if [ -z "$pr_num" ]; then
   exit 2
 fi
 
-# scripts/ 위치 — local-ci.sh 와 같은 규칙: ISSUE_RUNNER_SCRIPTS 환경변수 → 이 훅 파일
-# (심링크면 따라간 실제 위치)의 ../scripts → 설치 경로(README 설치 계약).
-src="$0"
-while [ -L "$src" ]; do
-  d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
-  case "$src" in /*) ;; *) src="$d/$src" ;; esac
-done
-find_script() {  # <name> → 실행 가능한 경로 또는 빈 문자열
-  local cand
-  for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
-    [ -n "$cand" ] && [ -x "$cand/$1" ] && { printf '%s' "$cand/$1"; return; }
-  done
-}
 
 # ── 문서 전용 PR 면제 (docs-only) ────────────────────────────────────
 # 변경 파일이 전부 문서(Plans/·Docs/·*.md)면 CI 게이트를 건너뛴다 — 코드 변경 0 이라

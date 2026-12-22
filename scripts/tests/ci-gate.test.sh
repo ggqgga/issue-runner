@@ -365,8 +365,10 @@ for form in 'gh pr merge 5 --squash # -R o/r' 'gh pr view 1 -R o/r; gh pr merge 
   run_gate "$form"
   [ "$RC" = 2 ] && ok || bad "⑺ [$form] → exit $RC (기대 2 — 머지 명령 밖의 레포 지정)"
 done
-run_gate 'gh pr view 1; gh pr merge 5 -R o/r --squash'
-[ "$RC" = 0 ] && ok || bad "⑺ 머지 조각의 -R → exit $RC (기대 0) err=[$ERR]"
+for form in 'gh pr view 1; gh pr merge 5 -R o/r --squash' 'true;gh pr merge 5 -R o/r --squash' 'true&&gh pr merge 5 --repo o/r'; do
+  run_gate "$form"
+  [ "$RC" = 0 ] && ok || bad "⑺ [$form] 머지 조각의 -R → exit $RC (기대 0 — 공백 없는 구분자 뒤 -R 을 놓쳤다) err=[$ERR]"
+done
 
 echo "── ⑻ 머지 앞 낱말·따옴표 cd·here-doc·CDPATH (Codex 2차 최종) ─────────"
 
@@ -394,6 +396,52 @@ done
 # 정상 꼴은 막지 않는다 — subject 의 # 는 주석이 아니고, 조각 맨 앞 머지는 그대로 판정한다.
 run_gate 'cd ~/b && gh pr merge 5 --squash --subject \"fix #12\"'
 [ "$RC" = 0 ] && ok || bad "⑻ subject 안의 # → exit $RC (기대 0 — 헛차단) err=[$ERR]"
+
+echo "── ⑼ 머지 뒤 훅도 게이트와 같은 레포를 읽는다 — -R 줄임형·cd·앞 명령 -R (#718) ──"
+
+# 통로 PR(본문에 `배포 대기: 머지 뒤 발행`, 마커 없음) — 레포를 맞게 읽으면 발행 명령에 그 레포가 찍힌다.
+# o/r 는 --repo 로, o/b 는 b 폴더 안에서만 답한다 — 엉뚱한 곳을 읽으면 "다시 읽지 못했다" 가 난다.
+cat > "$tmp/stub/gh" <<STUB
+#!/bin/sh
+body='"body":"(no-issue)\\n배포 대기: 머지 뒤 발행","comments":[],"mergeCommit":{"oid":"c0ffee1234"},"state":"MERGED","number":5'
+case "\$*" in
+  *"pr view"*"--repo o/r"*) printf '{%s,"url":"https://github.com/o/r/pull/5"}\n' "\$body"; exit 0 ;;
+esac
+[ "\$(pwd -P)" = "$(cd "$b" && pwd -P)" ] || exit 1
+case "\$*" in
+  *"pr view"*) printf '{%s,"url":"https://github.com/o/b/pull/5"}\n' "\$body" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/stub/gh"
+post_run() {  # post_run <cmd> [입력 cwd] — CTX 를 채운다
+  local in
+  if [ -n "${2:-}" ]; then in=$(printf '{"cwd":"%s","tool_input":{"command":"%s"}}' "$2" "$1")
+  else in=$(printf '{"tool_input":{"command":"%s"}}' "$1"); fi
+  CTX=$(printf '%s' "$in" \
+    | (cd "$tmp/cwd" && HOME="$tmp/home" ISSUE_RUNNER_SCRIPTS="$DIR" PATH="$tmp/stub:$PATH" bash "${POST_HOOK:-$POST}") 2>/dev/null \
+    | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+}
+
+for form in 'gh pr merge 5 -R o/r --squash' 'gh pr merge -R o/r 5 --squash' 'gh pr merge 5 --repo=o/r' 'true;gh pr merge 5 --repo o/r'; do
+  post_run "$form"
+  case "$CTX" in *"deploy-wait-issue.sh o/r 5 --sha c0ffee1234"*) ok ;; *) bad "⑼ [$form] o/r 를 못 읽었다 ctx=[$CTX]" ;; esac
+done
+for form in 'cd ~/b && gh pr merge 5 --squash' "cd $b; gh pr merge 5 --squash"; do
+  post_run "$form"
+  case "$CTX" in *"deploy-wait-issue.sh o/b 5 --sha c0ffee1234"*) ok ;; *) bad "⑼ [$form] cd 를 따르지 않았다 ctx=[$CTX]" ;; esac
+done
+
+# 앞 명령의 --repo 는 머지의 것이 아니다 — 세션 폴더(=$tmp/cwd)에서 읽다 실패해야 맞다.
+post_run 'gh pr view 1 --repo o/r; gh pr merge 5 --squash'
+case "$CTX" in *"o/r 5 --sha"*) bad "⑼ 앞 명령의 --repo 를 머지의 것으로 읽었다 ctx=[$CTX]" ;; *"다시 읽지 못했다"*) ok ;; *) bad "⑼ 앞 명령 --repo 사례 안내 없음 ctx=[$CTX]" ;; esac
+
+# 명령 뒤에 도는 훅 — 첫 cd 가 상대 경로면 출발점을 모른다: 확정 못 함 안내(발행 요구 문구 포함).
+post_run 'cd b && gh pr merge 5 --squash' "$tmp/home"
+case "$CTX" in *"확정하지 못했다"*"deploy-wait-issue.sh"*) ok ;; *) bad "⑼ 상대 첫 cd 를 확정 못 함으로 보지 않았다 ctx=[$CTX]" ;; esac
+# 절대 경로로 출발점을 잡은 뒤의 상대 cd 는 따른다.
+post_run 'cd ~ && cd b && gh pr merge 5 --squash' "$tmp/cwd"
+case "$CTX" in *"deploy-wait-issue.sh o/b 5"*) ok ;; *) bad "⑼ ~ 뒤 상대 cd 를 따르지 않았다 ctx=[$CTX]" ;; esac
 
 echo "ci-gate.test: pass=$pass fail=$fail"
 [ "$fail" = 0 ]
