@@ -21,21 +21,42 @@ printf '%s' "$cmd" \
 
 ctx() { printf '%s' "$1" | jq -Rs '{ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: . } }'; }
 
-# 대상·--repo 읽기는 ci-gate-before-pr-merge.sh 와 같다. gh pr view 는 번호·URL·브랜치를 다 받는다.
-flag_repo=$(printf '%s' "$cmd" | sed -n -E 's/.*--repo[ =]+([^ ]+).*/\1/p' | head -1)
-target=$(printf '%s' "$cmd" | awk '{
-  for (i = 1; i <= NF - 2; i++)
-    if ($i ~ /(^|[;|&])gh$/ && $(i+1) == "pr" && $(i+2) == "merge") {
-      for (j = i + 3; j <= NF; j++)
-        if ($(j) !~ /^-/) { print $(j); exit }
-      exit
-    }
-}')
+# 대상·레포·명령 안 cd 해석은 scripts/lib/merge-target.sh 한 자리 — ci-gate-before-pr-merge.sh 와 같은 읽기(#718:
+# 각자 복사한 해석이 갈라져 -R 줄임형·cd 를 놓치고 세션 폴더 레포의 같은 번호를 읽었다). 이 훅은 명령이 끝난
+# **뒤**에 돌아 입력 cwd 가 cd 전인지 뒤인지 모른다 — anchor=1 로 첫 cd 가 상대 경로면 해석 불가로 본다.
+# scripts/ 위치는 아래 변경 레인 판정과 같은 순서(ISSUE_RUNNER_SCRIPTS → 훅의 ../scripts → 설치 경로).
+src="$0"
+while [ -L "$src" ]; do
+  d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
+  case "$src" in /*) ;; *) src="$d/$src" ;; esac
+done
+mt_lib=""
+for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
+  [ -n "$cand" ] && [ -f "$cand/lib/merge-target.sh" ] && { mt_lib="$cand/lib/merge-target.sh"; break; }
+done
+unsure="본문에 \`배포 대기: 머지 뒤 발행\` 줄이 있었다면 deploy-wait-issue.sh 로 배포 대기 이슈를 지금 발행하라 — 없으면 deploy-cycle 승격이 그 커밋에서 멈춘다."
+if [ -z "$mt_lib" ]; then
+  ctx "머지한 PR 의 레포를 판정하지 못했다(scripts/lib/merge-target.sh 없음 — issue-runner 설치 확인). $unsure"
+  exit 0
+fi
+# shellcheck source=scripts/lib/merge-target.sh
+. "$mt_lib"
+base=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+[ -z "$base" ] && base=$(pwd)
+if ! merge_target_parse "$cmd" "$base" 1; then
+  ctx "머지한 PR 의 레포를 확정하지 못했다(${MT_ERR%%$'\n'*}). $unsure"
+  exit 0
+fi
+flag_repo=$MT_REPO target=$MT_TARGET
+if [ -n "$MT_DIR" ] && ! cd "$MT_DIR"; then
+  ctx "머지한 PR 의 레포를 확정하지 못했다(cd 도착 폴더 $MT_DIR 로 옮기지 못함). $unsure"
+  exit 0
+fi
 set -- pr view
 [ -n "$target" ] && set -- "$@" "$target"
 [ -n "$flag_repo" ] && set -- "$@" --repo "$flag_repo"
 if ! pr=$(gh "$@" --json number,state,url,mergeCommit,body,comments 2>/dev/null) || [ -z "$pr" ]; then
-  ctx "머지한 PR(${target:-현재 브랜치})을 다시 읽지 못했다(gh pr view 실패). 본문에 \`배포 대기: 머지 뒤 발행\` 줄이 있었다면 deploy-wait-issue.sh 로 배포 대기 이슈를 지금 발행하라 — 없으면 deploy-cycle 승격이 그 커밋에서 멈춘다."
+  ctx "머지한 PR(${target:-현재 브랜치}${flag_repo:+ · $flag_repo})을 다시 읽지 못했다(gh pr view 실패). $unsure"
   exit 0
 fi
 
@@ -57,11 +78,6 @@ repo=${flag_repo:-$(printf '%s' "$pr" | jq -r '.url // empty' \
 # scripts/ 위치는 ci-gate-before-pr-merge.sh 의 find_script 와 같은 순서(ISSUE_RUNNER_SCRIPTS → 훅의 ../scripts → 설치 경로) —
 # 한쪽을 고치면 다른 쪽도 같이 고칠 것(두 훅이 다른 repo-script.sh 를 집지 않게).
 if [ -n "$repo" ] && [ -n "$num" ]; then
-  src="$0"
-  while [ -L "$src" ]; do
-    d=$(cd "$(dirname "$src")" && pwd); src=$(readlink "$src")
-    case "$src" in /*) ;; *) src="$d/$src" ;; esac
-  done
   for cand in "${ISSUE_RUNNER_SCRIPTS:-}" "$(cd "$(dirname "$src")/.." && pwd)/scripts" "$HOME/.claude/skills/issue-runner/scripts"; do
     [ -n "$cand" ] && [ -x "$cand/repo-script.sh" ] || continue
     lane=$("$cand/repo-script.sh" "$repo" script/change-lane --pr "$num" 2>/dev/null) \
