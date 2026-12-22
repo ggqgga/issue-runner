@@ -13,7 +13,11 @@ as a compound `cd <WT_PATH> && <command>` or use absolute paths (`git -C <WT_PAT
 Exploration tools: if a <REPO_DIR>/.codegraph index exists, prefer the codegraph CLI
 over repeated grep/Read scans when exploring existing code (PATH: ~/.local/bin) —
 `codegraph query|callers|callees|impact -p <REPO_DIR> <symbol>`, and
-`codegraph affected -p <REPO_DIR> <files...>` for tests affected by changed files.
+`codegraph affected -p <REPO_DIR> <files...>` for candidate tests affected by changed files.
+Two limits: (1) `affected` follows indirect dependencies and over-selects (measured on BoDAT,
+2026-12-22: 240 tests for one file) — treat the list as a hint, never run all of it, and run only
+the tests for what you changed. (2) `callers`/`impact` miss calls inside test blocks
+(`test "..." do`) — when renaming or deleting something, confirm with grep as well.
 The index reflects the main checkout (<REPO_DIR>), not your worktree changes —
 use it as a navigation aid only and verify against the actual files in <WT_PATH>.
 If there is no index, ignore this paragraph.
