@@ -30,6 +30,8 @@ CID·PR 까지 마치고 `flow:verify` 로 넘긴 PR 을 받아 **느린 외부�
   신호 시각 뒤에 후보를 다시 읽지 않았을 때만 한 번 더 돈다.
 - **보내는 신호**: ④ Classify 의 전이가 성공한 직후 — `verify-pass` 면 `closeout` 에 `신호: <repo> PR #<M> 그린라이트 · HH:MM:SS`,
   `verify-redispatch` 면 `issue-runner` 에 `신호: <repo> PR #<M> 재작업 · HH:MM:SS`. ⑤ Drain 을 기다리지 않고 PR 마다 보낸다.
+  `SendMessage` 가 `success:false` 이거나 `No agent named … is reachable` 이면 그 틱 ④ Report 의 요약 줄 아래에
+  `신호 실패 → <받는 루프> (<사유>)` 한 줄을 글자 그대로 남긴다(재시도하지 않는다).
 - **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
 **살아 있다는 기록** — 틱을 시작하면 맨 먼저(조용한 틱·신호로 깬 틱에도) `~/.claude/skills/issue-runner/scripts/loop-beat.sh verify-runner` 를 부른다.
@@ -482,7 +484,15 @@ PR·이슈 양쪽 `verifying` 제거 + `flow:verify` 재부착, 멱등). 그러�
 
 ## ④ Report
 
-드레인이 끝나면 첫 줄에 깬 이유(`references/loop-conventions.md` §11 — 조용한 틱에도), 이어서 이 틱 처리분을 합산해 한 줄: `검증통과 N · 재디스패치 N · 보류 N · 재시도 N · warn N`.
+**첫 줄은 깸 토큰이다 — 글자 그대로, 백틱째, 그 줄에 토큰만**(`references/loop-conventions.md` §11 — 조용한 틱에도). 셋 중 하나를 쓴다:
+- `신호로 깸`
+- `주기로 깸(처음 잡음 N)`
+- `알림으로 깸`
+
+회고 집계가 정규식으로 읽는 기계용 문자열이라 문체·출력 스타일 지침을 적용하지 않는다. 문장으로 풀거나("정기 틱입니다", "주기로 깼습니다")
+라벨을 앞에 붙이면("깬 이유: …") 세지 못한다. 설명은 다음 줄부터 쓴다. `--delta` 앞머리의 `<깬 이유>` 도 같은 문자열이다.
+
+드레인이 끝나면 깸 토큰 줄에 이어서 이 틱 처리분을 합산해 한 줄: `검증통과 N · 재디스패치 N · 보류 N · 재시도 N · warn N`.
 
 그 아래 **항목마다 번호를 적는다** — 숫자만으론 어느 PR 이 어디로 갔는지 다음 틱이 못 읽는다:
 `검증통과: PR #4790(bodat)←#4780 · 재디스패치: PR #4792(bodat)←#4783 (사유 8자 이내)`.
@@ -490,7 +500,7 @@ PR·이슈 양쪽 `verifying` 제거 + `flow:verify` 재부착, 멱등). 그러�
 ① 에서 `orphan:true` 로 집은 PR 마다 `고아 재집 #<pr>(<repo_short>)` 한 줄을 남긴다 —
 이전 틱이 `verifying` 을 떼지 못하고 죽었다는 증거다(정상 틱엔 이 줄이 없다).
 warn(flake_retry·동봉 실패·전이 실패 등)이 있으면 경로·사유를 아래 나열. 모든 카운트 0이면
-"조용함" 한 줄. 조용해도 ①② 는 다음 틱에도 그대로 수행한다(새 flow:verify PR 을 놓치지 않게).
+깸 토큰 줄 다음에 "조용함" 한 줄. 조용해도 ①② 는 다음 틱에도 그대로 수행한다(새 flow:verify PR 을 놓치지 않게).
 
 **파이프라인 스냅샷 (매 틱 필수).** 위 줄들 뒤에 `$SCRIPTS/loop-status.sh --post verify-runner --delta "<깬 이유> · <이 틱 한 줄 요약>"` 를 실행해 출력을 그대로 붙인다 —
 붙이는 규율(`cd` 없이 · 조용한 틱에도)과 exit 1·64 처리는 `references/loop-conventions.md` §7 대로.

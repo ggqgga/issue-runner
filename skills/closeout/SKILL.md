@@ -30,6 +30,8 @@ description: issue-runner 가 연 초록불 PR을 머지·문서반영·배포�
   신호 시각 뒤에 후보를 다시 읽지 않았을 때만 한 번 더 돈다.
 - **보내는 신호**: BoDAT PR 의 배포 대기 이슈가 발행되면(4단계 `deploy-wait-issue.sh` exit 0·2·3) 곧바로 `stage-loop` 에
   `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS`. 다른 레포·발행 생략(문서·장치 레인)이면 보내지 않는다.
+  `SendMessage` 가 `success:false` 이거나 `No agent named … is reachable` 이면 그 틱 ④ Report 의 요약 줄 아래에
+  `신호 실패 → stage-loop (<사유>)` 한 줄을 글자 그대로 남긴다(재시도하지 않는다).
 - **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
 **살아 있다는 기록** — 틱을 시작하면 맨 먼저(조용한 틱·신호로 깬 틱에도) `~/.claude/skills/issue-runner/scripts/loop-beat.sh closeout` 을 부른다.
@@ -754,7 +756,15 @@ deploy-cycle ④(서버 생존) · ⑤(남은 검증 항목을 `테스트` 이�
 
 ## ④ Report
 
-드레인이 끝나면(② Pick 후보 0) 첫 줄에 깬 이유(`references/loop-conventions.md` §11 — 조용한 틱에도), 이어서 이 틱에서 처리한 **모든 PR 을 합산**해 한 줄 요약(N 은 이 틱 누적치):
+**첫 줄은 깸 토큰이다 — 글자 그대로, 백틱째, 그 줄에 토큰만**(`references/loop-conventions.md` §11 — 조용한 틱에도). 셋 중 하나를 쓴다:
+- `신호로 깸`
+- `주기로 깸(처음 잡음 N)`
+- `알림으로 깸`
+
+회고 집계가 정규식으로 읽는 기계용 문자열이라 문체·출력 스타일 지침을 적용하지 않는다. 문장으로 풀거나("정기 틱입니다", "주기로 깼습니다")
+라벨을 앞에 붙이면("깬 이유: …") 세지 못한다. 설명은 다음 줄부터 쓴다. `--delta` 앞머리의 `<깬 이유>` 도 같은 문자열이다.
+
+드레인이 끝나면(② Pick 후보 0) 깸 토큰 줄에 이어서 이 틱에서 처리한 **모든 PR 을 합산**해 한 줄 요약(N 은 이 틱 누적치):
 `마감 N · 검증보류 N · 중복종료 N · 배포대기 N · 파생 N · 회수 N · 재디스패치 N · stale N`.
 ①-b 스윕이 입양해 마감·rebase 한 건은 `회수 N`(마감까지 갔으면 `마감` 에도 반영),
 `stale_reverify` 재디스패치·`held` needs-human 건은 `재디스패치 N` 으로 집계한다.

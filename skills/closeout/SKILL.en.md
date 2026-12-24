@@ -37,6 +37,8 @@ occupation (issue-runner ② Maintain does not touch `harvesting` PRs).
   mid-tick, finish that tick and run once more only if the candidates were not re-read after the signal time.
 - **Signals you send**: once a BoDAT PR's deploy-wait issue is issued (step 4 `deploy-wait-issue.sh` exit 0·2·3), immediately
   send `stage-loop` `신호: BoDAT 배포 대기 #<N> 생김 · HH:MM:SS`. Not for other repos or when issuing is skipped (docs/ops lane).
+  If `SendMessage` returns `success:false` or `No agent named … is reachable`, leave the line `신호 실패 → stage-loop (<reason>)`
+  verbatim below the summary line of that tick's ④ Report (no retry).
 - On the **first tick**, check names with `ListAgents`.
 
 **Liveness record** — first thing in every tick (quiet and signal-woken ticks too), call `~/.claude/skills/issue-runner/scripts/loop-beat.sh closeout`.
@@ -850,7 +852,16 @@ runs at most the length of the eligible snapshot (PRs opened after the snapshot 
 
 ## ④ Report
 
-When the drain ends (② Pick has 0 candidates), report **all PRs processed this tick summed**
+**The first line is the wake token — verbatim Korean, in backticks, nothing else on that line** (`references/loop-conventions.md` §11 —
+even on a quiet tick). Use one of the three:
+- `신호로 깸` (woken by a signal)
+- `주기로 깸(처음 잡음 N)` (woken by the interval; N = items this tick was the first to pick up)
+- `알림으로 깸` (woken by a completion notification)
+
+The retrospective tally reads this string with a regex, so style and output-style guidance does not apply to it. Rewriting it as a sentence
+or prefixing a label ("why I woke: …") makes it uncountable. Explain from the next line on. `<why you woke>` at the head of `--delta` is the same string.
+
+When the drain ends (② Pick has 0 candidates), after the wake-token line report **all PRs processed this tick summed**
 (N is this tick's cumulative count): `closed N · verify-hold N · dup-closed N · deploy-wait N · spinoff N · recovered N · re-dispatched N · stale N`
 (the Korean report line calls the third one `중복종료 N`).
 Count PRs the ①-b sweep adopted to close/rebase as `recovered N` (also reflected in `closed`
@@ -865,8 +876,6 @@ The repo short-name rule is per `references/loop-conventions.md` §6.
 Epics closed by ①'s epic sweep are appended to the same line as
 `에픽 종료: #285(runner, leaf 4)` — omit that fragment entirely when none were closed
 (`note` is never reported).
-
-**Put why you woke on the first line** (`references/loop-conventions.md` §11 — even on a quiet tick).
 
 **Also report `승격 대기 N커밋` every tick (never omit it).** Do not drop it even on a tick
 with zero closeouts — it is the only number a human reads to see whether anything is waiting
