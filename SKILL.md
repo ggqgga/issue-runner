@@ -26,6 +26,8 @@ description: GitHub 계정 전체에서 agent-ready 이슈를 자동으로 집�
   신호 시각 뒤에 후보를 다시 읽지 않았을 때만 한 번 더 돈다.
 - **보내는 신호**: 워커가 PR 을 `flow:verify` 로 인계했다는 종료 보고를 받으면 곧바로 `verify-runner` 에 `신호: <repo> PR #<M> 열림 · HH:MM:SS`.
   보고가 `전이 실패`·`BLOCKED` 면 보내지 않는다.
+  `SendMessage` 가 `success:false` 이거나 `No agent named … is reachable` 이면 그 틱 ④ Report 의 요약 줄 아래에
+  `신호 실패 → verify-runner (<사유>)` 한 줄을 글자 그대로 남긴다(재시도하지 않는다).
 - **첫 틱**에는 `ListAgents` 로 이름을 확인한다.
 
 **살아 있다는 기록** — 틱을 시작하면 맨 먼저(조용한 틱·신호로 깬 틱에도) `~/.claude/skills/issue-runner/scripts/loop-beat.sh issue-runner` 를 부른다.
@@ -406,7 +408,15 @@ harvesting 과 동형). issue-runner 는 `flow:verify` PR 의 CI 도 손대지 �
 
 ## ④ Report
 
-첫 줄에 깬 이유(`references/loop-conventions.md` §11 — 조용한 틱에도). 한 줄 요약: `정리 N · 보수 N · 신규 N · 재개 N · 승격 N · 막힘 N · 대기(사람 리뷰) N · warn N`
+**첫 줄은 깸 토큰이다 — 글자 그대로, 백틱째, 그 줄에 토큰만**(`references/loop-conventions.md` §11 — 조용한 틱에도). 셋 중 하나를 쓴다:
+- `신호로 깸`
+- `주기로 깸(처음 잡음 N)`
+- `알림으로 깸`
+
+회고 집계가 정규식으로 읽는 기계용 문자열이라 문체·출력 스타일 지침을 적용하지 않는다. 문장으로 풀거나("정기 틱입니다", "주기로 깼습니다")
+라벨을 앞에 붙이면("깬 이유: …") 세지 못한다. 설명은 다음 줄부터 쓴다. `--delta` 앞머리의 `<깬 이유>` 도 같은 문자열이다.
+
+그다음 한 줄 요약: `정리 N · 보수 N · 신규 N · 재개 N · 승격 N · 막힘 N · 대기(사람 리뷰) N · warn N`
 (`재개`·`승격` 은 ① 재개 스윕의 `resumed`·`escalated` 수 — 항목에는 이벤트의 `reason`(`ladder`|`conflict`,
 #345)을 병기한다. `막힘` 은 ③-2 eligible 스캔의 `blocked-summary:` 수 — 후보였는데 OPEN 블로커로 탈락한
 건이다. 0 이어도 적는다). 그 아래 **항목마다 번호를 적는다**:
@@ -427,12 +437,12 @@ stdout 에 오른 후보를 세션 판단으로 안 집은 것은 스킵이 아�
 subagent_tokens (없으면 `?` — 누적에선 0 취급), 누적은 컨텍스트에 보이는 이전 틱 Report 의 같은 이슈 `토큰:`
 수치 + 이번 보고치 (안 보이면 이번 보고치 그대로). 누적이 `SOFT_TOKEN_BUDGET_PER_ISSUE` 초과면 그 줄에
 **"소프트 예산 초과 — needs-human 승격 권고"** 를 명시하라 (보고만 — 라벨 부착·워커 중단 등 자동 조치 금지).
-모든 카운트가 0이면 "조용함" 한 줄만 — `막힘 N` 도 카운트다 (근거: issue-runner-rationale §15).
+모든 카운트가 0이면 깸 토큰 줄 다음에 "조용함" 한 줄만 — `막힘 N` 도 카운트다 (근거: issue-runner-rationale §15).
 
 **파이프라인 스냅샷 (매 틱 필수).** 위 줄들 뒤에 `$SCRIPTS/loop-status.sh --post issue-runner --delta "<깬 이유> · <이 틱 한 줄 요약>"` 를 실행해 출력을 그대로 붙인다 —
 붙이는 규율(`cd` 없이 · 조용한 틱에도)과 exit 1·64 처리는 `references/loop-conventions.md` §7 대로.
 조용한 틱이라도 **③ Dispatch 의 eligible 스캔(eligible-issues.sh)은 매 틱 실행하라**(근거: §15).
-eligible 이 비고 reconcile 도 조용하면 "조용함" 한 줄만 보고하고 끝내라.
+eligible 이 비고 reconcile 도 조용하면 깸 토큰 줄과 "조용함" 한 줄만 보고하고 끝내라.
 
 ## 참고 자료
 

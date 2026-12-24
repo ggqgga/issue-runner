@@ -33,6 +33,8 @@ maintenance must come before new work).
   mid-tick, finish that tick and run once more only if the candidates were not re-read after the signal time.
 - **Signals you send**: when a worker's completion report says it handed its PR over to `flow:verify`, immediately send
   `verify-runner` `신호: <repo> PR #<M> 열림 · HH:MM:SS`. Not when the report says transition failed / `BLOCKED`.
+  If `SendMessage` returns `success:false` or `No agent named … is reachable`, leave the line `신호 실패 → verify-runner (<reason>)`
+  verbatim below the summary line of that tick's ④ Report (no retry).
 - On the **first tick**, check names with `ListAgents`.
 
 **Liveness record** — first thing in every tick (quiet and signal-woken ticks too), call `~/.claude/skills/issue-runner/scripts/loop-beat.sh issue-runner`.
@@ -482,7 +484,16 @@ A `harvesting` event = closeout is in progress → **leave it alone** (no repair
 
 ## ④ Report
 
-First line: why you woke (`references/loop-conventions.md` §11 — even on a quiet tick). One-line summary: `reconciled N · maintained N · new N · resumed N · escalated N · blocked N · waiting(human review) N · warn N`
+**The first line is the wake token — verbatim Korean, in backticks, nothing else on that line** (`references/loop-conventions.md` §11 —
+even on a quiet tick). Use one of the three:
+- `신호로 깸` (woken by a signal)
+- `주기로 깸(처음 잡음 N)` (woken by the interval; N = items this tick was the first to pick up)
+- `알림으로 깸` (woken by a completion notification)
+
+The retrospective tally reads this string with a regex, so style and output-style guidance does not apply to it. Rewriting it as a sentence
+or prefixing a label ("why I woke: …") makes it uncountable. Explain from the next line on. `<why you woke>` at the head of `--delta` is the same string.
+
+Then a one-line summary: `reconciled N · maintained N · new N · resumed N · escalated N · blocked N · waiting(human review) N · warn N`
 (`resumed`/`escalated` are the counts of ①'s resume-sweep `resumed`/`escalated` events — each
 item carries the event's `reason` (`ladder`|`conflict`, #345);
 `blocked` is the count from the ③-2 eligible scan's `blocked-summary:` — candidates dropped
@@ -508,7 +519,7 @@ Also copy that worker report's `pre-review: <value>` as one line `pre-review: <r
 cumulative = the same issue's `tokens:` figures from previous tick Reports visible in
 context + this count (none visible → just this count). If it exceeds `SOFT_TOKEN_BUDGET_PER_ISSUE`,
 state **"soft budget exceeded — recommend escalating to needs-human"** on that line (report only — never auto-label or stop workers).
-If every count is 0, output the single line "quiet" — `blocked N` is one of those counts (rationale §15).
+If every count is 0, output only the wake-token line and then the single line "quiet" — `blocked N` is one of those counts (rationale §15).
 
 **Pipeline snapshot (required every tick).** After the lines above, run
 `$SCRIPTS/loop-status.sh --post issue-runner --delta "<why you woke> · <this tick's one-line summary>"` and paste its
