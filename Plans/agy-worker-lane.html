@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agy 워커 레인 계획</title>
+<meta name="claude:search" content="이슈러너에 안티그래비티 CLI(agy)를 두 번째 구현 워커로 붙이는 계획 문서입니다. 실행 방식 비교, 단계 흐름 그림, 바꿀 파일 목록, 결정이 필요한 갈림길을 한 페이지에 담았습니다. 밝은 회색 바탕에 노랑과 빨강으로 중요한 곳을 표시한 설계 메모 형식입니다.">
+<style>
+:root{color-scheme:light;--bg:#f4f4f5;--card:#fff;--ink:#18181b;--sub:#52525b;--line:#d4d4d8;--yel:#facc15;--yel2:#fef9c3;--red:#dc2626}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 SUIT,Pretendard,"Apple SD Gothic Neo",system-ui,sans-serif;letter-spacing:-0.01em;overflow-x:clip}
+main{max-width:1080px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:36px;line-height:1.1;margin:0 0 12px}
+h2{font-size:22px;margin:40px 0 12px}
+p{margin:0 0 12px}
+.lead{font-size:18px;color:var(--sub);max-width:70ch}
+.meta{font-size:14px;color:var(--sub)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+svg{display:block;width:100%;height:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+th{background:#fafafa}
+.ok{background:var(--yel2)}
+.x{color:var(--red);font-weight:700}
+.steps{display:grid;gap:12px}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.num{width:36px;height:36px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700}
+.step h3{margin:4px 0 8px;font-size:18px}
+.step ul,.dec ol{margin:0;padding-left:20px}
+.step li,.dec li{margin:4px 0;font-size:14px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#f4f4f5;padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+.decs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.dec{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--yel);border-radius:10px;padding:16px}
+.dec h3{margin:0 0 8px;font-size:16px}
+.rec{background:var(--yel2);border-radius:4px;padding:2px 4px}
+.facts li{margin:4px 0;font-size:14px}
+.no{font-size:14px;color:var(--sub)}
+@media(max-width:600px){h1{font-size:28px}.step{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<p class="meta">issue-runner · Plans/agy-worker-lane · 2026-12-29 · 결정 확정(모두 추천안) · 1~3단계 시험 운행 완료 · 4단계 전</p>
+<h1>agy 워커 레인: 이슈러너에 안티그래비티 CLI를 두 번째 구현 워커로 붙입니다</h1>
+<p class="lead">디스패처가 <code>agy</code>를 Bash 백그라운드 작업으로 띄우면, 워커 생존 확인·정지·완료 알림을 지금 Claude 워커와 똑같이 쓸 수 있습니다. 루프를 고치기 전에 실제 이슈 한 건을 손으로 시험 운행하는 것이 첫 단계입니다.</p>
+
+<div class="card">
+<svg viewBox="0 0 1000 330" role="img" aria-label="agy 워커 흐름도">
+ <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#18181b"/></marker>
+ <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#dc2626"/></marker></defs>
+ <g font-size="15" font-family="SUIT,system-ui,sans-serif">
+  <rect x="20" y="40" width="210" height="110" rx="10" fill="#fff" stroke="#18181b"/>
+  <text x="125" y="72" text-anchor="middle" font-weight="700">디스패처 (m2 루프)</text>
+  <text x="125" y="96" text-anchor="middle" fill="#52525b" font-size="13">SKILL.md ③-4-d 분기</text>
+  <text x="125" y="118" text-anchor="middle" fill="#52525b" font-size="13">결정 1: 어떤 이슈를 agy로</text>
+
+  <rect x="290" y="40" width="200" height="110" rx="10" fill="#fef9c3" stroke="#18181b"/>
+  <text x="390" y="72" text-anchor="middle" font-weight="700">agy-worker.sh</text>
+  <text x="390" y="96" text-anchor="middle" fill="#52525b" font-size="13">Bash 백그라운드 작업</text>
+  <text x="390" y="118" text-anchor="middle" fill="#52525b" font-size="13">모델 고정 · JSON 결과 저장</text>
+
+  <rect x="550" y="40" width="200" height="110" rx="10" fill="#fff" stroke="#18181b"/>
+  <text x="650" y="72" text-anchor="middle" font-weight="700">agy (Gemini)</text>
+  <text x="650" y="96" text-anchor="middle" fill="#52525b" font-size="13">--mode auto</text>
+  <text x="650" y="118" text-anchor="middle" fill="#52525b" font-size="13">worker-template-agy.md</text>
+
+  <rect x="810" y="40" width="170" height="110" rx="10" fill="#fff" stroke="#18181b"/>
+  <text x="895" y="72" text-anchor="middle" font-weight="700">GitHub</text>
+  <text x="895" y="96" text-anchor="middle" fill="#52525b" font-size="13">커밋 push · PR</text>
+  <text x="895" y="118" text-anchor="middle" fill="#52525b" font-size="13">flow:verify 인계</text>
+
+  <line x1="230" y1="95" x2="288" y2="95" stroke="#18181b" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="490" y1="95" x2="548" y2="95" stroke="#18181b" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="750" y1="95" x2="808" y2="95" stroke="#18181b" stroke-width="2" marker-end="url(#a)"/>
+
+  <path d="M390 150 V215 H125 V152" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#r)"/>
+  <text x="258" y="238" text-anchor="middle" fill="#dc2626" font-size="13">TaskList · TaskOutput · TaskStop · 완료 알림 (기존 절차 그대로)</text>
+
+  <rect x="740" y="230" width="240" height="70" rx="10" fill="#f4f4f5" stroke="#a1a1aa"/>
+  <text x="860" y="260" text-anchor="middle" font-weight="700">verify-runner · closeout</text>
+  <text x="860" y="282" text-anchor="middle" fill="#52525b" font-size="13">바꾸지 않습니다</text>
+  <line x1="895" y1="150" x2="895" y2="228" stroke="#18181b" stroke-width="2" marker-end="url(#a)"/>
+ </g>
+</svg>
+</div>
+
+<h2>실행 방식: 디스패처가 Bash 백그라운드 작업으로 띄웁니다</h2>
+<table>
+<thead><tr><th>방법</th><th>판단</th></tr></thead>
+<tbody>
+<tr><td>Claude 서브에이전트가 안에서 <code>agy -p</code> 실행</td><td><span class="x">✗</span> 포그라운드 Bash가 10분에서 끊기고, 서브에이전트는 백그라운드 완료 알림을 받지 못합니다.</td></tr>
+<tr><td><code>nohup</code>으로 떼어 놓고 실행</td><td><span class="x">✗</span> <code>TaskList</code>·<code>TaskStop</code>에 잡히지 않아 고아 워커 정리와 중단 절차를 새로 만들어야 합니다.</td></tr>
+<tr class="ok"><td><b>디스패처가 Bash <code>run_in_background</code>로 실행</b></td><td>✓ 백그라운드 Bash도 태스크라서 생존 확인·결과 회수·정지·완료 알림이 Agent 워커와 같습니다. 10분 제한도 없습니다.</td></tr>
+</tbody>
+</table>
+
+<h2>단계</h2>
+<div class="steps">
+ <div class="step"><div class="num">1</div><div><h3>시험 운행: 루프를 고치기 전에 손으로 한 건</h3><ul>
+  <li>작은 실제 이슈 하나를 <code>make-worktree.sh</code> 워크트리에서 초안 템플릿으로 <code>agy -p</code> 실행</li>
+  <li>잴 것: 걸린 시간 · 커밋마다 push · PR 생성 · 코멘트 마지막 줄 <code>&lt;!-- bodat:worker --&gt;</code> · agy 안의 <code>gh</code> · <code>BLOCKED:</code> 형식 · 종료 보고 필드 · 워크트리 밖 수정 여부</li>
+  <li>agy 두 개 동시 실행(공유 서버 · <code>MAX_AGENTS</code> 4 · 계정 한도)</li>
+  <li>Gemini 모델 두 개를 같은 이슈에 돌려 고정할 모델 선택</li></ul></div></div>
+ <div class="step"><div class="num">2</div><div><h3>agy 워커 템플릿: <code>references/worker-template-agy.md</code></h3><ul>
+  <li>(시험 운행에서 바꿈) 복사하지 않고 덧씌움 규칙만 둡니다. 디스패처가 덧씌움 블록 뒤에 기존 본문을 그대로 붙입니다</li>
+  <li>바꿈: 호출 시그니처 · 백그라운드 금지 단락의 <code>TaskList</code>/<code>timeout</code> 설명 · 1단계 Explore 중첩 · 9-b 사전 리뷰(결정 3)</li>
+  <li>유지: 마커 · <code>BLOCKED:</code> · 커밋마다 push · 로컬 CI · PR 라벨 · <code>handoff-verify</code> · 종료 보고 필드 · 금지 목록</li></ul></div></div>
+ <div class="step"><div class="num">3</div><div><h3>실행 스크립트: <code>scripts/agy-worker.sh &lt;wt&gt; &lt;prompt-file&gt;</code></h3><ul>
+  <li><code>agy -p … --mode auto --model &lt;고정&gt; --output-format json --print-timeout &lt;상한&gt;</code></li>
+  <li>JSON은 <code>~/.cache/issue-runner/agy/&lt;repo&gt;-&lt;num&gt;-&lt;시각&gt;.json</code>, 종료 보고는 stdout</li>
+  <li><code>status</code>가 SUCCESS가 아니거나 로그에 <code>soft-denying</code>이 있으면 0이 아닌 종료 코드(<code>DENIED</code>)</li>
+  <li><code>--settings</code> 허용 규칙(<code>command(git)</code>·<code>command(gh)</code>·스크립트 경로) · <code>AGY_RESUME</code>로 같은 대화 이어 가기</li></ul></div></div>
+ <div class="step"><div class="num">4</div><div><h3>SKILL.md 분기</h3><ul>
+  <li>③-4-d: agy 레인이면 2단계 템플릿 + 3단계 스크립트를 Bash 백그라운드로</li>
+  <li>① Reconcile: "백그라운드 에이전트"에 "또는 백그라운드 Bash(agy 레인)" 추가, 판정 로직은 그대로</li>
+  <li>④ Report: <code>[agy]</code> 표시, 토큰은 JSON <code>usage.total_tokens</code></li></ul></div></div>
+ <div class="step"><div class="num">5</div><div><h3>조금씩 넓히기</h3><ul>
+  <li>처음 몇 건은 골라 태우고, verify-runner 반송률·걸린 시간을 Claude 워커와 비교해 넓힐지 결정</li></ul></div></div>
+</div>
+
+<h2>시험 운행 결과: BoDAT #10099 → PR #10199</h2>
+<table>
+<thead><tr><th>항목</th><th>결과</th></tr></thead>
+<tbody>
+<tr><td>구현·테스트</td><td>끝 경계 시계 여유 + 사전 리뷰 지적 반영(1:1 매칭), 2 파일 +86/−8</td></tr>
+<tr><td>로컬 CI</td><td>두 번 pass(579초·362초). agy가 CI를 자기 백그라운드 작업으로 돌리고 끝날 때까지 기다렸다가 이어 감</td></tr>
+<tr><td>사전 리뷰</td><td><code>agy --mode plan</code> 리뷰어: WARN 2·NIT 1, 모두 고쳐 PR 본문에 기록</td></tr>
+<tr><td>PR</td><td><code>flow:claimed</code>로 생성, 본문 형식이 템플릿대로</td></tr>
+<tr class="ok"><td><b class="x">끊김</b></td><td>PR 직후 <code>gh pr comment</code>가 무인 모드 권한 거부로 막혀 실행이 그 자리에서 끝남. <b>JSON status는 SUCCESS, 종료 코드 0</b>, 로그에만 <code>soft-denying</code></td></tr>
+<tr><td>이어 가기</td><td>허용 규칙 추가 후 <code>--conversation</code>으로 이어 실행 → 🔄 코멘트(마커 포함)·<code>handoff-verify</code>(<code>flow:verify</code>)·종료 보고 완료</td></tr>
+<tr><td>시간·토큰</td><td>첫 실행 2,038초·27만 5천, 이어 가기 뒤 누적 2,416초·29만</td></tr>
+<tr><td>동시 실행</td><td>agy 두 개가 충돌 없이 함께 실행</td></tr>
+</tbody>
+</table>
+
+<h2>건님 결정 (확정: 모두 추천안)</h2>
+<div class="decs">
+ <div class="dec"><h3>1. 어떤 이슈를 agy로 보낼지</h3><ol>
+  <li><span class="rec">(추천) 라벨 <code>runner:agy</code>가 붙은 것만</span>: <code>setup-labels.sh</code>에 라벨 하나 추가, 라벨 체계 계획과 겹치는지 확인 필요</li>
+  <li>레포 단위 설정(<code>repos.conf</code>): 레포 전체가 한꺼번에 바뀜</li>
+  <li>일정 비율 자동 배분: 비교 자료는 빨리 쌓이지만 이슈를 고를 수 없음</li></ol></div>
+ <div class="dec"><h3>2. <code>MAX_AGENTS</code> 자리를 차지하는지</h3><ol>
+  <li><span class="rec">(추천) 차지함</span>: 상한의 근거가 머신 부하라서 같이 셈</li>
+  <li>따로 셈: 동시 작업은 늘지만 m2 부하가 커짐</li></ol></div>
+ <div class="dec"><h3>3. 9-b 사전 리뷰</h3><ol>
+  <li><span class="rec">(추천) 새 대화의 <code>agy -p</code> 리뷰어 1회</span>: 10분 상한, 실패해도 진행</li>
+  <li>건너뛰고 <code>미실행: agy 레인</code>: 단순하지만 반송이 늘 수 있음</li>
+  <li><code>claude -p</code> 리뷰어: 다른 눈이지만 Claude 사용량을 다시 씀</li></ol></div>
+</div>
+
+<h2>확인된 사실 (m2 실측)</h2>
+<ul class="facts">
+ <li><code>agy</code> 1.6.4가 m2·m4·맥북 <code>/usr/local/bin/agy</code>에 설치, 셋 다 keuae01 계정으로 로그인</li>
+ <li><code>--mode auto --output-format json</code>으로 편집·셸·git 커밋까지 무인 완료(임시 저장소 97초)</li>
+ <li>출력 JSON: <code>conversation_id</code> · <code>status</code> · <code>response</code> · <code>duration_seconds</code> · <code>usage</code>, 쓰인 모델 이름은 없음 → <code>--model</code> 고정</li>
+ <li>이슈러너 루프는 m2 Claude Code 세션에서 돌고, 워커 생존은 <code>TaskList</code>로 확인</li>
+</ul>
+<p class="no">하지 않는 것: verify-runner·closeout 변경, root 소유 바이너리의 자동 업데이트 문제(막히면 <code>sudo agy update</code>).</p>
+</main>
+</body>
+</html>
