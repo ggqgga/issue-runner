@@ -1,12 +1,9 @@
 ### agy 워커 덧씌움 규칙 (agy 레인 전용)
 
-이 파일은 `worker-template.md` 를 **대체하지 않는다.** 디스패처는 아래 코드블록을 채운 뒤, 그 뒤에
-`worker-template.md` 코드블록을 placeholder 를 채워 그대로 이어 붙여 한 프롬프트로 만든다.
+이 파일은 `worker-template.md` 를 **대체하지 않는다.** `scripts/agy-worker.sh` 가 아래 코드블록을 꺼내
+`<WT_PATH>`·`<MODEL>` 을 채우고, 디스패처가 넘긴 프롬프트 파일(채운 `worker-template.md` 본문) 앞에 붙인다.
 본문(절차·마커·금지)의 진실원본은 `worker-template.md` 하나다 — 여기에는 Claude Code 전용 문장을
-agy 기준으로 바꿔 읽는 규칙만 둔다.
-
-실행: `scripts/agy-worker.sh <repo> <num> <WT_PATH> <prompt-file>` 를 디스패처가 Bash
-`run_in_background: true` 로 부른다(태스크 설명 `<repo>#<num> 구현`). 계획: `Plans/agy-worker-lane.md`.
+agy 기준으로 바꿔 읽는 규칙만 둔다. 계획: `Plans/agy-worker-lane.md`.
 
 ```
 [agy 레인 덧씌움 규칙 — 아래 본문보다 우선한다]
@@ -24,8 +21,7 @@ B. "Bash 툴 timeout 파라미터 600000ms", "TaskList/TaskOutput/TaskStop", "Se
      124(아직 대기·실행 중)면 같은 `wait` 를 반복해 0 또는 1 이 나올 때까지 기다려라.
 C. 본문 1단계의 "탐색 위임(Agent 툴로 Explore 중첩)" 과 `mcp__codegraph__*` 언급은 무시하고 직접 탐색하라
    (codegraph CLI 단락은 그대로 쓴다).
-D. 본문 9-b 사전 리뷰는 Agent 툴 대신 새 대화의 agy 리뷰어로 한다. 나머지 규칙(재디스패치 회차 생략·
-   diff 가 비면 미실행·동봉 계약·결과 처리·라운드 1회·PR 본문 `## 사전 리뷰` 절·종료 보고 줄)은 본문 그대로다.
+D. 본문 9-b 사전 리뷰는 Agent 툴 대신 새 대화의 agy 리뷰어로 한다. 그 밖의 9-b 규칙은 본문 그대로다.
    - 본문이 정한 동봉 프롬프트(diff 전체 + 이슈 본문 + 요구 계약)를 파일 하나로 쓴 뒤
      `cd <WT_PATH> && timeout 660 agy -p "$(cat <그 파일>)" --mode plan --model <MODEL> --print-timeout 600s`
      로 부른다(`--mode plan` 은 읽기 전용이다). 10분 안에 안 끝나 비0 으로 끝나면 `타임아웃` 으로 기록하고 진행한다.
