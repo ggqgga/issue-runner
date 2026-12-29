@@ -181,3 +181,6 @@ bash scripts/tests/setup-labels.test.sh
 
 echo "[test] loop-beat.sh 루프 생존 시각 — ISO8601 한 줄 기록·쓰기 실패에도 exit 0 (#690)"
 bash scripts/tests/loop-beat.test.sh
+
+echo "[test] agy-worker.sh agy 레인 실행 — 결과 줄·<MODEL> 치환·허용 규칙·이어 가기·soft-deny→DENIED·실패 코드 (#727)"
+bash scripts/tests/agy-worker.test.sh

@@ -16,7 +16,7 @@ repo="${1:?usage: setup-labels.sh <owner/repo>}"
 #                재정의된 뒤 A 에서 이리로 옮겼다. 사람이 볼 일이 없다는 점에서 hold:ladder
 #                와 같은 처지: 루프(deploy-cycle)가 스스로 집어가는 레인이라 목록을 훑는
 #                사람이 "내 차례" 로 읽으면 안 된다)
-#   C 분류/메타 = flow:codex · spinoff · reland · epic · dup · loop-dashboard · full-cycle
+#   C 분류/메타 = flow:codex · spinoff · reland · epic · dup · loop-dashboard · full-cycle · runner:agy(#727)
 #                (+ block-issue.sh 의 blocked-by:*)
 # 색은 어떤 스크립트도 읽지 않는 **순수 표시값**이지만, 목록을 훑는 사람이 "지금 내 차례인가"
 # 를 색만으로 가르는 축이라 임의로 바꾸면 축이 무너진다 — 옛 팔레트가 정확히 거꾸로였다
@@ -121,6 +121,10 @@ gh label create "테스트" --repo "$repo" --color 5319E7 \
 # 있던 값 그대로(C 티어 회색조 — 분류/메타).
 gh label create "full-cycle" --repo "$repo" --color AFB8C1 \
   --description "레인 소유 — 사람 세션 full-cycle 사이클이 들고 있는 산출물(구현 이슈·PR·배포 대기). agent-ready 와 배타" --force
+# 구현 워커 고르기(#727, Plans/agy-worker-lane.md) — `agent-ready` 와 **함께** 붙는다(배타 아님). 있으면 ③ Dispatch
+# 가 Claude 서브에이전트 대신 `scripts/agy-worker.sh`(안티그래비티 CLI)로 구현 워커를 띄운다. C 티어 회색조(분류/메타).
+gh label create "runner:agy" --repo "$repo" --color D0D7DE \
+  --description "구현 워커를 안티그래비티 CLI(agy)로 띄운다 — agent-ready 와 함께 붙인다" --force
 # 루프 현황 고정 이슈(#163) — loop-status.sh --post 가 이 라벨로 찾아 본문을 덮어쓴다(레포당 1개).
 gh label create "loop-dashboard" --repo "$repo" --color 656D76 --force \
   --description "루프 현황 고정 이슈 — 세 루프가 매 틱 본문을 덮어쓴다(직접 편집 금지)"
