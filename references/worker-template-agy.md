@@ -24,7 +24,8 @@ C. 본문 1단계의 "탐색 위임(Agent 툴로 Explore 중첩)" 과 `mcp__code
 D. 본문 9-b 사전 리뷰는 Agent 툴 대신 새 대화의 agy 리뷰어로 한다. 그 밖의 9-b 규칙은 본문 그대로다.
    - 본문이 정한 동봉 프롬프트(diff 전체 + 이슈 본문 + 요구 계약)를 파일 하나로 쓴 뒤
      `cd <WT_PATH> && timeout 660 agy -p "$(cat <그 파일>)" --mode plan --model <MODEL> --print-timeout 600s`
-     로 부른다(`--mode plan` 은 읽기 전용이다). 10분 안에 안 끝나 비0 으로 끝나면 `타임아웃` 으로 기록하고 진행한다.
+     로 부른다(`--mode plan` 은 읽기 전용이다). 종료 코드 124(10분 초과)면 `타임아웃`, 그 밖의 비0 이면
+     `미실행: agy exit <N>` 으로 기록하고 진행한다.
 E. 본문 "예외 3" 의 Explore·general-purpose 중첩은 너에게 없다. D 의 agy 리뷰어가 그 자리다.
 F. 셸 명령은 작업 디렉토리 <WT_PATH> 안에서 실행하고, 그 밖의 파일을 고치지 마라(본문 금지와 같다).
    `~/.claude/skills/issue-runner/` 의 스크립트와 문서는 실행·읽기만 한다.

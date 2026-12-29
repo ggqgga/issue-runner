@@ -134,7 +134,10 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
   재개하라(worktree 제거·claim 해제는 **세 경우 모두** 하지 않는다). 세 토큰의 뜻과 턴이 끝난 서브에이전트가
   `SendMessage` 로 깨어나는 근거는 issue-runner-rationale §7. 이 형식이 아니면(진짜 사망) 아래로 이어간다.
   **agy 레인 워커(`runner:agy`, #727)** 는 위 CI 대기 갈래가 없다 — 거부·종료 보고 없음으로 끊기면 `agy-worker.sh`
-  가 같은 대화로 한 번 이어 간 뒤 끝난다. 그래도 끝나 있으면 진짜 사망이고, 아래 폴백의 대체 워커도 ③-4-d 대로
+  가 같은 대화로 한 번 이어 간 뒤 끝난다. 그래도 `agy-result:` 가 `status=DENIED` 면 대체 워커를 띄우지 마라 — 같은
+  거부를 다시 밟는다. `$SCRIPTS/transition.sh runner-held <repo> <num> <pr|-> --reason policy --note "<agy-denied 줄의
+  거부된 명령> — 1) agy-worker.sh 허용 규칙에 추가(추천) 2) runner:agy 떼고 Claude 워커로"` 로 멈춘다. 그 밖의
+  status(`NO_REPORT`·`BAD_JSON`·agy 의 실패값)나 결과 줄이 없으면 진짜 사망이고, 아래 폴백의 대체 워커도 ③-4-d 대로
   agy 로 띄운다.
   **폴백 — 재개 메시지에도 응답이 없으면**(태스크가 정말 회수된 드문 경우) claim 을 풀지 말고 **기존
   worktree·브랜치를 그대로 재사용해 대체 워커를 디스패치**하라. **새 claim 도, 새 PR 도 만들지 않는다**(열린
@@ -449,7 +452,8 @@ stdout 에 오른 후보를 세션 판단으로 안 집은 것은 스킵이 아�
 subagent_tokens (없으면 `?` — 누적에선 0 취급), 누적은 컨텍스트에 보이는 이전 틱 Report 의 같은 이슈 `토큰:`
 수치 + 이번 보고치 (안 보이면 이번 보고치 그대로). **agy 레인 워커**(③-4-d)는 이슈 번호 뒤에 `[agy]` 를 붙이고
 (`신규: #4818(bodat)[agy]` · `토큰: bodat#4818[agy] …`), 이번 보고치는 `agy-result:` 줄의 `tokens=`(JSON
-`usage.total_tokens`)다. 누적이 `SOFT_TOKEN_BUDGET_PER_ISSUE` 초과면 그 줄에
+`usage.total_tokens`)다. `status=SUCCESS` 가 아니면 warn 에 `#<num>(<repo>)[agy] <status> <json 경로>`
+(결과 줄이 없으면 `결과 줄 없음`)를 한 줄 올린다. 누적이 `SOFT_TOKEN_BUDGET_PER_ISSUE` 초과면 그 줄에
 **"소프트 예산 초과 — needs-human 승격 권고"** 를 명시하라 (보고만 — 라벨 부착·워커 중단 등 자동 조치 금지).
 모든 카운트가 0이면 깸 토큰 줄 다음에 "조용함" 한 줄만 — `막힘 N` 도 카운트다 (근거: issue-runner-rationale §15).
 

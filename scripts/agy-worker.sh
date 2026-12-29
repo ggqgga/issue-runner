@@ -75,16 +75,23 @@ run_agy() {
     >"$base-$1.json" 2>"$base-$1.stderr.log")
 }
 
-# judge <회차> — status·tokens·sec·conv·deny 를 채운다.
+# judge <회차> — status·tokens·sec·conv·deny 를 채운다. 거부·보고 없음 판정은 agy 가 SUCCESS 로 끝났을 때만 덮는다
+# (ERROR 등 agy 자신의 실패는 그 값 그대로 남긴다).
 judge() {
-  local json="$base-$1.json"
-  IFS=$'\t' read -r status tokens sec conv < <(jq -r '[.status // "UNKNOWN", (.usage.total_tokens // "?"),
-    ((.duration_seconds // 0) | floor), .conversation_id // ""] | @tsv' "$json")
+  local json="$base-$1.json" fields
+  deny=""
+  if ! fields="$(jq -r '[.status // "UNKNOWN", (.usage.total_tokens // "?"),
+      ((.duration_seconds // 0) | floor), .conversation_id // ""] | @tsv' "$json" 2>/dev/null)"; then
+    status="BAD_JSON"; tokens="?"; sec=0; conv=""
+    return 0
+  fi
+  IFS=$'\t' read -r status tokens sec conv <<<"$fields"
+  [ "$status" = "SUCCESS" ] || return 0
   deny="$(grep 'soft-denying' "$base-$1.agy.log" 2>/dev/null | tail -n 1 || true)"
   if [ -n "$deny" ]; then
     status="DENIED"
-  # 종료 보고(worker-template 11c 의 `사전 리뷰:` 줄 · BLOCKED · no-op)가 없으면 중간에 턴을 끝낸 것이다.
-  elif [ "$status" = "SUCCESS" ] && ! jq -r '.response // ""' "$json" | grep -qE 'BLOCKED:|no-op|사전 리뷰:'; then
+  # 종료 보고(worker-template 11c 의 `사전 리뷰:` 줄 · `BLOCKED:` 줄 · `— no-op`)가 없으면 중간에 턴을 끝낸 것이다.
+  elif ! jq -r '.response // ""' "$json" | grep -qE '^[[:space:]]*(BLOCKED:|사전 리뷰:)|— no-op'; then
     status="NO_REPORT"
   fi
 }
@@ -117,7 +124,7 @@ if [ -z "${AGY_RESUME:-}" ] && { [ "$status" = "DENIED" ] || [ "$status" = "NO_R
   fi
 fi
 
-jq -r '.response // ""' "$base-$attempt.json"
+jq -r '.response // ""' "$base-$attempt.json" 2>/dev/null || true   # BAD_JSON 이어도 결과 줄은 낸다
 echo "agy-result: $base-$attempt.json status=$status tokens=$tokens sec=$sec model=$model conversation=${conv:-?} resumed=$resumed"
 [ -n "$deny" ] && echo "agy-denied: $deny" >&2
 
