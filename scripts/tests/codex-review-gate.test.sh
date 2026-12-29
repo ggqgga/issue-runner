@@ -60,9 +60,9 @@ run() { rc=0; last=$("$SUT" "$@" --out "$TMP/out" 2>"$TMP/err" | tail -1) || rc=
 echo "[gate] 1) P1 → BLOCKER exit 1 · verdict 줄 · review.md"
 STUB_MODE=p1 run --base base
 assert_eq "P1 exit" "$rc" 1
-case "$last" in "verdict=BLOCKER p1=1 p2=1 p3=0 model=gpt-5.6-sol secs="*) ok ;; *) bad "P1 verdict 줄: $last" ;; esac
+case "$last" in "verdict=BLOCKER p1=1 p2=1 p3=0 model=gpt-6-astra secs="*) ok ;; *) bad "P1 verdict 줄: $last" ;; esac
 [ -s "$TMP/out/review.md" ] && ok || bad "review.md 없음"
-grep -q -- '--base base' "$STUB_LOG" && grep -q -- '-m gpt-5.6-sol' "$STUB_LOG" && grep -q 'model_reasoning_effort="medium"' "$STUB_LOG" && ok || bad "스코프/모델/effort 인자 미전달: $(tail -1 "$STUB_LOG")"
+grep -q -- '--base base' "$STUB_LOG" && grep -q -- '-m gpt-6-astra' "$STUB_LOG" && grep -q 'model_reasoning_effort="medium"' "$STUB_LOG" && ok || bad "스코프/모델/effort 인자 미전달: $(tail -1 "$STUB_LOG")"
 grep -q -- '--ephemeral --json -o' "$STUB_LOG" && grep -q "web_search" "$STUB_LOG" && ok || bad "ephemeral/json/절감 오버라이드 미전달"
 
 echo "[gate] 2) P2 만 → WARN exit 0 · P3 만 → NIT · 항목 없음 → CLEAN"

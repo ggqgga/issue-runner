@@ -37,7 +37,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/constants.sh
 . "$SCRIPT_DIR/lib/constants.sh"   # 상수는 한 자리 (#427)
 
-MODEL="${CODEX_GATE_MODEL:-gpt-5.6-sol}"
+MODEL="${CODEX_GATE_MODEL:-gpt-6-astra}"
 EFFORT="${CODEX_GATE_EFFORT:-medium}"
 TIMEOUT="$CODEX_GATE_TIMEOUT"
 OUT=""; CD=""; SCOPE=(); PROMPT=""
