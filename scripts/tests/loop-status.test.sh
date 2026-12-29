@@ -272,6 +272,13 @@ OLD=$(tsm 4320)   # 3일 전 — 창 밖
 AGO200=$(tsm 200) # 인계 전 창(기본 90분) 밖 — `--since 24h` 창에는 든다
 AGO240=$(tsm 240) # 재디스패치 픽스처의 PR 나이(4시간) — claim 과 갈라놓는 값 (#177)
 AGO5=$(tsm 5)     # 재디스패치 픽스처의 **가장 최근** claim (#177)
+# 「지금」을 여기서 고정한다 — 기계가 느려 픽스처 생성부터 단언까지 1분이 넘으면 "200분 경과" 가 201분이 된다(#723 CI 실측).
+cat > "$tmp/bin/date" <<STUB
+#!/usr/bin/env bash
+[ "\$*" = "-u +%s" ] && { echo $(date -u +%s); exit 0; }
+exec $(command -v date) "\$@"
+STUB
+chmod +x "$tmp/bin/date"
 
 # ── 픽스처: ggqgga/BodaT (bodat) — 버킷 7종 + warn 5종(미러는 양방향 2건) + 창 밖 대조군 ─
 sed "s/@NOW@/$NOW/g; s/@OLD@/$OLD/g" > "$tmp/fx/ggqgga_BodaT.issues.json" <<'FX'

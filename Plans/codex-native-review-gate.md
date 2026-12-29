@@ -43,6 +43,9 @@ codex-review-gate.sh --base <ref> | --commit <sha> | --uncommitted  [--model M] 
 
 ### 3. 모델 분담(기본값)
 
+> 2026-12-29 변경(#723): 계정의 모델 목록에서 `gpt-5.6-sol`·`gpt-5.6-terra` 가 빠져 머지 게이트의 기본값을 `gpt-6-astra` · medium 으로
+> 바꿨다(건님 결정). 아래 표와 이 문서의 다른 `gpt-5.6-sol` 은 2026-09-07 당시 기록이다. 사용량 차이는 재지 않았다.
+
 | 용도 | 모델 · effort |
 |---|---|
 | 머지 게이트(BLOCKER 판정) | `gpt-5.6-sol` · medium |
