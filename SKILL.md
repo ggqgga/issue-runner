@@ -78,7 +78,7 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
 
 - `merged` — PR 머지. ★**이슈가 닫혔다는 뜻은 아니다**★(#117, 근거: issue-runner-rationale §3).
   **고아 워커 정리(선행)**: 이 이슈의 워커가 아직 살아있으면 (TaskList 로 `<repo>#<num> 구현` 백그라운드
-  에이전트 확인) `TaskStop` 으로 중단하라. 그다음 **lessons 단계**: 아래 실패 신호가 하나라도 잡히면 (전부
+  에이전트 — agy 레인이면 백그라운드 Bash — 확인) `TaskStop` 으로 중단하라. 그다음 **lessons 단계**: 아래 실패 신호가 하나라도 잡히면 (전부
   `gh pr view <pr> --repo <repo>` 로 확인) `VERIFIER` 서브에이전트(## 상수의 VERIFIER 계약·폴백을 따른다)를
   동기 호출하라. 신호가 하나도 안 잡히면 호출하지 말고 NONE 으로 둔다(lessons 미기록):
   (1) CHANGES_REQUESTED 리뷰(`--json reviews`) · (2) `gh run list` CI 실패(GitHub Actions 레포) ·
@@ -122,7 +122,7 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
   이벤트로 간다(규칙은 여기서 다시 적지 않는다). 이 이벤트가 난 PR 은 **② Maintain 입력이 아니다**. 여기서
   신선도를 다시 재지 마라.
 - `pr_open` — ② Maintain 의 입력.
-- `working` — 워커 진행 중. TaskList 로 해당 백그라운드 에이전트가 실제 살아있는지 확인.
+- `working` — 워커 진행 중. TaskList 로 해당 백그라운드 에이전트(agy 레인이면 백그라운드 Bash)가 실제 살아있는지 확인.
   **"죽어 보임"(TaskList 상 종료)을 바로 사망으로 단정하지 마라** — 그 태스크의 `TaskOutput(task_id)` 로 마지막
   메시지를 먼저 읽어라. 마지막 줄이 `CI 대기 중 — <SHA 40자> <queued N|running|none>, 다음 할 일: <한 줄>`
   형식이면 `run-local-ci.sh` 큐 대기 중 턴만 끝낸 것이지 사망이 아니다(#185) — **worktree 제거·claim 해제를
@@ -133,6 +133,17 @@ LLM 이 판단에 쓰는 노브만 적는다. 값의 실측사는 근거 문서 
   **상태 토큰은 `queued N`·`running`·`none` 셋이고 — 세 상태 다 재개 신호다.** 어느 값이 왔든 위와 똑같이
   재개하라(worktree 제거·claim 해제는 **세 경우 모두** 하지 않는다). 세 토큰의 뜻과 턴이 끝난 서브에이전트가
   `SendMessage` 로 깨어나는 근거는 issue-runner-rationale §7. 이 형식이 아니면(진짜 사망) 아래로 이어간다.
+  **agy 레인 워커(`runner:agy`, #727)** 는 위 CI 대기 갈래가 없다(덧씌움 규칙 A — 종료 보고 전에는 턴을 끝내지
+  않는다). 끝난 태스크의 `TaskOutput` 마지막 `agy-result: <json> status=<s> … conversation=<id>` 줄을 읽어라.
+  `status=SUCCESS` 이고 그 앞에 종료 보고가 있으면 Agent 워커의 완료와 같다. `status=DENIED`(무인 모드가 도구를
+  거부해 그 자리에서 끝남)이거나 종료 보고가 없으면 `SendMessage` 대신 **같은 대화로 한 번 이어 간다** —
+  "직전 실행이 도구 거부로 끊겼다. 거부된 명령을 다시 실행하고, 아직 하지 않은 단계부터 종료 보고까지 이어 가라"
+  한 줄을 파일로 쓰고 `AGY_RESUME=<id> $SCRIPTS/agy-worker.sh <repo> <num> <wt> <그 파일>` 을 ③-4-d 와 같은
+  description 의 Bash `run_in_background: true` 로 띄운다(worktree 제거·claim 해제 없음). 이어 가기는 대화당
+  1회다 — `grep -l '"conversation_id":"<id>"' ~/.cache/issue-runner/agy/*.json` 이 2개 이상이면 이미 이어 간
+  것이니 진짜 사망 경로로 내려간다. 이어 갔으면 ④ Report `보수` 에 `#<num>(agy 이어 가기)` 로 적고, CI 대기
+  재개와 똑같이 이 이슈는 이번 틱 여기까지다(timebox 면제). `agy-result:` 줄이 없거나 그 밖의 status 면 진짜
+  사망 경로다(위 폴백의 "대체 워커" 도 agy 로 띄운다).
   **폴백 — 재개 메시지에도 응답이 없으면**(태스크가 정말 회수된 드문 경우) claim 을 풀지 말고 **기존
   worktree·브랜치를 그대로 재사용해 대체 워커를 디스패치**하라. **새 claim 도, 새 PR 도 만들지 않는다**(열린
   PR 이 있으면 그걸 이어 쓰게 하라). 이 폴백까지 실패하면 그때 아래 진짜 사망 경로로 내려간다.
@@ -376,6 +387,16 @@ harvesting 과 동형). issue-runner 는 `flow:verify` PR 의 CI 도 손대지 �
       워커의 codegraph 탐색(`-p`)이 이 경로의 인덱스를 읽는다. 워커 종료 보고의 `사전 리뷰: <값>` 줄을
       ④ Report 에 옮겨 적어라(값 부재도 한 줄로) — 사전 리뷰(템플릿 9-b)에 디스패처가 따로 할 일은 없다
       (근거: issue-runner-rationale §14).
+      **`runner:agy` 라벨 이슈면 Agent 대신 안티그래비티 CLI 로 띄운다**(#727, `Plans/agy-worker-lane.md`).
+      claim·worktree·placeholder·아래 인라인(reland·재개)은 그대로이고, 투입만 다르다:
+      ⓐ 프롬프트 파일 `~/.cache/issue-runner/agy/<owner>-<repo>-<num>-prompt.md`(worktree 밖)에
+      `references/worker-template-agy.md` 의 코드블록(덧씌움 규칙) → 빈 줄 → 위에서 채운 `worker-template.md`
+      코드블록 → 인라인 지시 순으로 쓴다. 본문 코드블록은 **첫 ``` 줄과 마지막 ``` 줄 사이**를 잘라라 — 본문 안에
+      중첩 펜스가 있어 첫 닫힘에서 자르면 뒤 절반이 빠진다.
+      ⓑ `$SCRIPTS/agy-worker.sh <repo> <num> <wt> <프롬프트 파일>` 을 Bash `run_in_background: true`,
+      description `<repo>#<num> 구현` 으로 띄운다 — Agent 워커와 같이 TaskList·TaskOutput·TaskStop·완료 알림이
+      동작하고, in-flight(③-1)도 claim 기준이라 `MAX_AGENTS` 를 같이 센다. 모델은 `AGY_MODEL`(기본
+      `gemini-4-neon-high`)이다. 완료 출력의 마지막 `agy-result:` 줄을 ①(이어 가기)·④(`[agy]`·토큰)가 읽는다.
       **`reland` 라벨 이슈면 프롬프트 맨 앞에 한 줄을 인라인하라**(BoDAT #8624 — 본문 「왜」 절과 이중 안전장치):
       **"이 이슈는 기능 변경이 아니다 — deploy-cycle 이 승격 막힘으로 되돌린 원 PR 을 바뀐 main 위에 다시 얹는 일이다.
       본문 Plan 대로 원 PR 의 머지 커밋을 cherry-pick 하고 충돌만 해결하라. 원 PR 의 동작·범위를 바꾸거나 개선하지 말고, PR 본문
@@ -435,7 +456,9 @@ stdout 에 오른 후보를 세션 판단으로 안 집은 것은 스킵이 아�
 `토큰: <repo>#<num> <이번 보고치> (누적 <합>)` 을 추가하라. 같은 워커 보고의 `사전 리뷰: <값>` 도
 `사전 리뷰: <repo>#<num> <값>` 한 줄로 옮겨 적어라(줄이 없으면 `없음`). 이번 보고치는 완료 알림의
 subagent_tokens (없으면 `?` — 누적에선 0 취급), 누적은 컨텍스트에 보이는 이전 틱 Report 의 같은 이슈 `토큰:`
-수치 + 이번 보고치 (안 보이면 이번 보고치 그대로). 누적이 `SOFT_TOKEN_BUDGET_PER_ISSUE` 초과면 그 줄에
+수치 + 이번 보고치 (안 보이면 이번 보고치 그대로). **agy 레인 워커**(③-4-d)는 이슈 번호 뒤에 `[agy]` 를 붙이고
+(`신규: #4818(bodat)[agy]` · `토큰: bodat#4818[agy] …`), 이번 보고치는 `agy-result:` 줄의 `tokens=`(JSON
+`usage.total_tokens`)다 — 이어 간 실행(①)의 값은 대화 누적이라 이전 값에 더하지 말고 그 값으로 바꾼다. 누적이 `SOFT_TOKEN_BUDGET_PER_ISSUE` 초과면 그 줄에
 **"소프트 예산 초과 — needs-human 승격 권고"** 를 명시하라 (보고만 — 라벨 부착·워커 중단 등 자동 조치 금지).
 모든 카운트가 0이면 깸 토큰 줄 다음에 "조용함" 한 줄만 — `막힘 N` 도 카운트다 (근거: issue-runner-rationale §15).
 
