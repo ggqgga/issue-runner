@@ -380,6 +380,8 @@ harvesting 과 동형). issue-runner 는 `flow:verify` PR 의 CI 도 손대지 �
       ④ Report 에 옮겨 적어라(값 부재도 한 줄로) — 사전 리뷰(템플릿 9-b)에 디스패처가 따로 할 일은 없다
       (근거: issue-runner-rationale §14).
       **`runner:agy` 라벨 이슈면 Agent 대신 안티그래비티 CLI 로 띄운다**(#727, `Plans/agy-worker-lane.md`).
+      eligible·claim 출력에는 라벨이 없으니 투입 직전에 확인한다 —
+      `gh issue view <num> --repo <repo> --json labels --jq 'any(.labels[]; .name == "runner:agy")'` 가 `true` 면 이 갈래다.
       claim·worktree·placeholder·아래 인라인(reland·재개)은 그대로이고, 투입만 다르다: 채운 `worker-template.md`
       코드블록(첫 ``` 줄과 마지막 ``` 줄 사이 — 본문 안에 중첩 펜스가 있다)과 인라인을 worktree 밖 파일
       `~/.cache/issue-runner/agy/<owner>-<repo>-<num>-prompt.md` 에 쓰고, `$SCRIPTS/agy-worker.sh <repo> <num> <wt>
