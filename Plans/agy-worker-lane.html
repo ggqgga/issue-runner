@@ -40,7 +40,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#f4f4f5;
 </head>
 <body>
 <main>
-<p class="meta">issue-runner · Plans/agy-worker-lane · 2026-12-29 · 결정 확정(모두 추천안) · 1~3단계 시험 운행 완료 · 4단계 전</p>
+<p class="meta">issue-runner · Plans/agy-worker-lane · 2026-12-29 · 결정 확정(모두 추천안) · 1~4단계 완료(PR #728 머지·배포, 확인 테스트 이슈 #730) · 5단계 대기</p>
 <h1>agy 워커 레인: 이슈러너에 안티그래비티 CLI를 두 번째 구현 워커로 붙입니다</h1>
 <p class="lead">디스패처가 <code>agy</code>를 Bash 백그라운드 작업으로 띄우면, 워커 생존 확인·정지·완료 알림을 지금 Claude 워커와 똑같이 쓸 수 있습니다. 루프를 고치기 전에 실제 이슈 한 건을 손으로 시험 운행하는 것이 첫 단계입니다.</p>
 
@@ -109,10 +109,10 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#f4f4f5;
   <li><code>agy -p … --mode auto --model &lt;고정&gt; --output-format json --print-timeout &lt;상한&gt;</code></li>
   <li>JSON은 <code>~/.cache/issue-runner/agy/&lt;repo&gt;-&lt;num&gt;-&lt;시각&gt;.json</code>, 종료 보고는 stdout</li>
   <li><code>status</code>가 SUCCESS가 아니거나 로그에 <code>soft-denying</code>이 있으면 0이 아닌 종료 코드(<code>DENIED</code>)</li>
-  <li><code>--settings</code> 허용 규칙(<code>command(git)</code>·<code>command(gh)</code>·스크립트 경로) · <code>AGY_RESUME</code>로 같은 대화 이어 가기</li></ul></div></div>
+  <li><code>--settings</code> 허용 규칙(<code>command(git)</code>·<code>command(gh)</code>·스크립트 경로) · 끊기면 스크립트가 같은 대화로 한 번 자동 이어 가기(<code>AGY_RESUME</code>는 손으로 이어 갈 때)</li></ul></div></div>
  <div class="step"><div class="num">4</div><div><h3>SKILL.md 분기</h3><ul>
   <li>③-4-d: agy 레인이면 2단계 템플릿 + 3단계 스크립트를 Bash 백그라운드로</li>
-  <li>① Reconcile: "백그라운드 에이전트"에 "또는 백그라운드 Bash(agy 레인)" 추가, 판정 로직은 그대로</li>
+  <li>① Reconcile: 생존 확인에 백그라운드 Bash(agy 레인) 추가, 이어 간 뒤에도 거부면 대체 워커 대신 <code>hold:policy</code></li>
   <li>④ Report: <code>[agy]</code> 표시, 토큰은 JSON <code>usage.total_tokens</code></li></ul></div></div>
  <div class="step"><div class="num">5</div><div><h3>조금씩 넓히기</h3><ul>
   <li>처음 몇 건은 골라 태우고, verify-runner 반송률·걸린 시간을 Claude 워커와 비교해 넓힐지 결정</li></ul></div></div>
